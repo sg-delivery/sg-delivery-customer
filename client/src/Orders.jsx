@@ -11,13 +11,13 @@ import {
 } from './api'
 import { composeAddress, fmtCents, fmtDollars, formatDateTime, statusLabel, SPEED_LABELS, VEHICLES } from './utils'
 
-const ACTIVE_STATUSES = ['searching', 'accepted', 'picked_up']
+const ACTIVE_STATUSES = ['searching', 'accepted', 'arrived', 'picked_up']
 
 function vehicleLabel(key) {
   return VEHICLES.find((v) => v.key === key)?.label || key || '—'
 }
 
-export default function Orders({ onOpenAdminChat }) {
+export default function Orders({ onOpenAdminChat, onBookAgain }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -251,6 +251,13 @@ export default function Orders({ onOpenAdminChat }) {
               </div>
 
               <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => onBookAgain?.(o)}
+                  className="rounded-lg border border-brand-600 text-brand-700 px-3 py-2 text-sm font-semibold"
+                >
+                  Book again
+                </button>
                 {ACTIVE_STATUSES.includes(o.status) && o.status !== 'picked_up' && (
                   <button
                     type="button"

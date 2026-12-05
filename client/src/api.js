@@ -73,6 +73,10 @@ export function normSgNumber(o) {
 
 export function normOrder(o) {
   if (!o) return null
+  // The server stores the "arrived at pickup" stage as 'at_pickup' in the
+  // database; the client calls that stage 'arrived' everywhere, so map it
+  // here and every status check below works as designed.
+  const status = o.status === 'at_pickup' ? 'arrived' : o.status || ''
   const fareCents = o.fare_cents ?? o.fareCents ?? 0
   const price = o.price ?? null // dollars actually paid
   // Card fee = price*100 - fare_cents for card orders (SPEC §5 item 13).
@@ -90,7 +94,7 @@ export function normOrder(o) {
     raw: o,
     id: o.id,
     sgNumber: normSgNumber(o),
-    status: o.status || '',
+    status,
     createdAt: o.created_at ?? o.createdAt ?? '',
     pickupAddress: o.pickup_address ?? o.pickupAddress ?? '',
     dropoffAddress: o.dropoff_address ?? o.dropoffAddress ?? '',
@@ -182,6 +186,10 @@ export const completeHitPayPayment = (paymentRequestId, customerToken) =>
 export const listCustomerOrders = (token, limit = 50) =>
   apiCall('listCustomerOrders', { token, limit })
 export const cancelOrder = (id) => apiCall('cancelOrder', { id })
+export const listSavedAddresses = (token) => apiCall('listSavedAddresses', { token })
+export const saveSavedAddress = (token, address) =>
+  apiCall('saveSavedAddress', { token, ...address })
+export const deleteSavedAddress = (token, id) => apiCall('deleteSavedAddress', { token, id })
 export const listMessages = (orderId) => apiCall('listMessages', { orderId })
 export const sendMessage = (orderId, sender, body) =>
   apiCall('sendMessage', { orderId, sender, body })

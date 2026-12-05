@@ -106,6 +106,7 @@ export const ADDONS = [
 export const STATUS_LABELS = {
   searching: 'Searching for driver',
   accepted: 'Driver assigned',
+  arrived: 'Arrived at pickup',
   picked_up: 'Picked up — on the way',
   delivered: 'Delivered',
   cancelled: 'Cancelled',

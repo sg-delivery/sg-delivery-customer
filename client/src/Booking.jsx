@@ -11,6 +11,9 @@ import {
   normSgNumber,
   searchAddress,
   normAddressResult,
+  listSavedAddresses,
+  saveSavedAddress,
+  deleteSavedAddress,
 } from './api'
 import {
   ADDONS,
@@ -54,7 +57,7 @@ async function tryGeocode(address) {
   }
 }
 
-export default function Booking({ customer, onOrderPlaced }) {
+export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApplied }) {
   const [pickup, setPickup] = useState(EMPTY_ADDR())
   const [stops, setStops] = useState([])
   const [dropoff, setDropoff] = useState(EMPTY_ADDR())
@@ -79,7 +82,23 @@ export default function Booking({ customer, onOrderPlaced }) {
   const [busy, setBusy] = useState(false)
   const [hitpayConnected, setHitpayConnected] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
+  const [savedAddresses, setSavedAddresses] = useState([])
   const geocodedRef = useRef({})
+
+  // Saved addresses (Home / Office / regular drop-offs), loaded once.
+  // A failed load never blocks booking — the chips simply stay hidden.
+  const loadSavedAddresses = useCallback(async () => {
+    try {
+      const d = await listSavedAddresses(getToken())
+      setSavedAddresses(Array.isArray(d.addresses) ? d.addresses : [])
+    } catch {
+      // Leave the list as it is.
+    }
+  }, [])
+
+  useEffect(() => {
+    loadSavedAddresses()
+  }, [loadSavedAddresses])
 
   // Prefill sender from the signed-in account (editable).
   useEffect(() => {
@@ -243,6 +262,27 @@ export default function Booking({ customer, onOrderPlaced }) {
     setQuote(null)
     setConfirmation(null)
   }
+
+  // "Book again": fill the form from a past order, once per prefill.
+  // The order is only created when the customer confirms the booking as
+  // normal. Notes are never prefilled — booking notes do not round-trip.
+  useEffect(() => {
+    if (!prefill) return
+    resetForm()
+    if (prefill.pickup) setPickup({ ...EMPTY_ADDR(), ...prefill.pickup })
+    if (prefill.dropoff) setDropoff({ ...EMPTY_ADDR(), ...prefill.dropoff })
+    if (Array.isArray(prefill.stops)) {
+      setStops(prefill.stops.map((s) => ({ ...EMPTY_ADDR(), ...s })))
+    }
+    if (prefill.vehicle && VEHICLES.some((v) => v.key === prefill.vehicle)) {
+      setVehicle(prefill.vehicle)
+    }
+    if (prefill.speed && SPEED_MULTIPLIERS[prefill.speed] !== undefined) {
+      setSpeed(prefill.speed)
+    }
+    onPrefillApplied?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefill])
 
   const buildBookingBody = async () => {
     const [p, d] = await Promise.all([
@@ -418,6 +458,12 @@ export default function Booking({ customer, onOrderPlaced }) {
                 onChange={setPickup}
                 placeholder="Where to pick up"
               />
+              <SavedAddressPicker
+                value={pickup}
+                onChange={setPickup}
+                saved={savedAddresses}
+                onSaved={loadSavedAddresses}
+              />
               <LevelUnitRow value={pickup} onChange={setPickup} />
               <div className="grid grid-cols-2 gap-2">
                 <div>
@@ -489,6 +535,12 @@ export default function Booking({ customer, onOrderPlaced }) {
                 onChange={setDropoff}
                 placeholder="Where to drop off"
                 alwaysOfferTyped
+              />
+              <SavedAddressPicker
+                value={dropoff}
+                onChange={setDropoff}
+                saved={savedAddresses}
+                onSaved={loadSavedAddresses}
               />
               <LevelUnitRow value={dropoff} onChange={setDropoff} />
               <div className="grid grid-cols-2 gap-2">
@@ -781,6 +833,160 @@ function LevelUnitRow({ value, onChange }) {
           className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand-500"
         />
       </div>
+    </div>
+  )
+}
+
+// Saved addresses for one address field: tap a chip to fill the field
+// (address + level + unit + coordinates), or save the current address
+// under a label (Home / Office / a custom label). The list is loaded once
+// by Booking and shared by the pickup and drop-off fields.
+function SavedAddressPicker({ value, onChange, saved, onSaved }) {
+  const [showSave, setShowSave] = useState(false)
+  const [labelChoice, setLabelChoice] = useState('Home')
+  const [customLabel, setCustomLabel] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const [deletingId, setDeletingId] = useState(null)
+
+  const apply = (a) => {
+    onChange({
+      ...value,
+      address: a.address || '',
+      level: a.level || '',
+      unit: a.unit || '',
+      lat: a.lat ?? null,
+      lng: a.lng ?? null,
+    })
+  }
+
+  const save = async () => {
+    const label = labelChoice === 'Other' ? customLabel.trim() : labelChoice
+    if (!label) return setSaveError('Give the address a label.')
+    if (!value.address?.trim()) return setSaveError('Enter an address first.')
+    setSaveError('')
+    setSaving(true)
+    try {
+      await saveSavedAddress(getToken(), {
+        label,
+        address: value.address.trim(),
+        level: value.level || '',
+        unit: value.unit || '',
+        lat: value.lat,
+        lng: value.lng,
+      })
+      setShowSave(false)
+      setCustomLabel('')
+      onSaved()
+    } catch (err) {
+      setSaveError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const remove = async (a) => {
+    if (!window.confirm(`Delete saved address "${a.label}"?`)) return
+    setDeletingId(a.id)
+    try {
+      await deleteSavedAddress(getToken(), a.id)
+      onSaved()
+    } catch {
+      // A failed delete leaves the chip in place; nothing else breaks.
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
+  return (
+    <div>
+      {saved.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {saved.map((a) => (
+            <span
+              key={a.id}
+              className="inline-flex items-center gap-1 rounded-full bg-orange-50 border border-orange-200 pl-2.5 pr-1 py-1 text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => apply(a)}
+                className="font-semibold text-brand-700 text-left"
+              >
+                {a.label} ·{' '}
+                {a.address.length > 28 ? `${a.address.slice(0, 28)}…` : a.address}
+              </button>
+              <button
+                type="button"
+                aria-label={`Delete ${a.label}`}
+                onClick={() => remove(a)}
+                disabled={deletingId === a.id}
+                className="w-4 h-4 rounded-full text-gray-400 font-bold leading-none disabled:opacity-50"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {!showSave ? (
+        <button
+          type="button"
+          onClick={() => setShowSave(true)}
+          className="mt-1.5 text-xs font-semibold text-brand-600"
+        >
+          + Save this address
+        </button>
+      ) : (
+        <div className="mt-1.5 rounded-lg bg-orange-50 border border-orange-200 p-2.5 space-y-2">
+          <div className="flex gap-1.5">
+            {['Home', 'Office', 'Other'].map((l) => (
+              <button
+                key={l}
+                type="button"
+                onClick={() => setLabelChoice(l)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  labelChoice === l
+                    ? 'bg-brand-600 text-white'
+                    : 'bg-white border border-gray-300 text-gray-700'
+                }`}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          {labelChoice === 'Other' && (
+            <input
+              type="text"
+              value={customLabel}
+              onChange={(e) => setCustomLabel(e.target.value)}
+              placeholder="Label, e.g. Mum's place"
+              maxLength={40}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand-500"
+            />
+          )}
+          {saveError && <div className="text-xs text-red-600">{saveError}</div>}
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={save}
+              disabled={saving}
+              className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            >
+              {saving ? 'Saving…' : 'Save address'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowSave(false)
+                setSaveError('')
+              }}
+              className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

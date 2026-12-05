@@ -36,6 +36,7 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [chatLocked, setChatLocked] = useState(false)
   const [hitpayResult, setHitpayResult] = useState(null) // {sgNumber, totalCents} | {error}
+  const [bookingPrefill, setBookingPrefill] = useState(null) // "Book again" from My Orders
 
   const refreshSettings = useCallback(async () => {
     const d = await getSupabaseSettings()
@@ -162,7 +163,48 @@ export default function App() {
     if (!signedIn) return
     if (chatLocked) return
     setNotice('')
+    // A plain tap on Book always opens a blank form; "Book again" sets the
+    // prefill separately and does not go through here.
+    if (v === 'booking') setBookingPrefill(null)
     setView(v)
+  }
+
+  // "Book again" from My Orders: prefill the booking form from the past
+  // order (route, level/unit, vehicle, speed, stops). No order is created
+  // until the customer confirms the booking as normal.
+  const handleBookAgain = (order) => {
+    if (!order) return
+    setBookingPrefill({
+      pickup: {
+        address: order.pickupAddress || '',
+        lat: order.pickupLat ?? null,
+        lng: order.pickupLng ?? null,
+        level: order.pickupLevel || '',
+        unit: order.pickupUnit || '',
+      },
+      dropoff: {
+        address: order.dropoffAddress || '',
+        lat: order.dropoffLat ?? null,
+        lng: order.dropoffLng ?? null,
+        level: order.dropoffLevel || '',
+        unit: order.dropoffUnit || '',
+      },
+      stops: (order.stops || []).map((s) =>
+        typeof s === 'string'
+          ? { address: s, lat: null, lng: null, level: '', unit: '' }
+          : {
+              address: s.address || '',
+              lat: s.lat ?? null,
+              lng: s.lng ?? null,
+              level: '',
+              unit: s.unit || '',
+            },
+      ),
+      vehicle: order.vehicle || 'car',
+      speed: order.speed || 'regular',
+    })
+    setNotice('')
+    setView('booking')
   }
 
   if (!booted) {
@@ -287,12 +329,16 @@ export default function App() {
         {view === 'booking' && (
           <Booking
             customer={customer}
+            prefill={bookingPrefill}
+            onPrefillApplied={() => setBookingPrefill(null)}
             onOrderPlaced={(dest) => {
               if (dest === 'orders') setView('orders')
             }}
           />
         )}
-        {view === 'orders' && <Orders onOpenAdminChat={() => goView('adminChat')} />}
+        {view === 'orders' && (
+          <Orders onOpenAdminChat={() => goView('adminChat')} onBookAgain={handleBookAgain} />
+        )}
         {view === 'account' && (
           <AccountScreen
             customer={customer}
