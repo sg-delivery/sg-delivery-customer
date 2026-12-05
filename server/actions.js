@@ -582,6 +582,13 @@ async function completeHitPayPayment(body) {
 
 // ============================ Orders / chat ============================
 
+// delivery_driver_locations.driver_id is a uuid-typed column; the live
+// rows carry the driver's bigint id zero-padded into uuid form, e.g.
+// driver 2 -> "00000000-0000-0000-0000-000000000002" (verified live).
+function driverLocationUuid(driverId) {
+  return `00000000-0000-0000-0000-${String(driverId).padStart(12, '0')}`;
+}
+
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
@@ -595,13 +602,30 @@ async function listCustomerOrders(body) {
   const phones = [...new Set((rows || []).map((r) => r.driver_phone).filter(Boolean))];
   let locByPhone = {};
   if (phones.length) {
-    const locs = await sb.get('delivery_driver_locations', {
-      select: 'driver_phone,lat,lng,updated_at',
-      driver_phone: `in.(${phones.join(',')})`,
-      order: 'updated_at.desc',
+    // delivery_driver_locations has NO driver_phone column — the live rows
+    // are keyed by driver_id, the driver's numeric id zero-padded into uuid
+    // form (driver 2 -> "00000000-0000-0000-0000-000000000002"). Resolve
+    // each order's driver phone to that uuid via delivery_drivers.
+    const drivers = await sb.get('delivery_drivers', {
+      select: 'id,phone',
+      phone: `in.(${phones.join(',')})`,
     });
-    for (const l of locs || []) {
-      if (!locByPhone[l.driver_phone]) locByPhone[l.driver_phone] = l;
+    const uuidByPhone = {};
+    for (const d of drivers || []) uuidByPhone[d.phone] = driverLocationUuid(d.id);
+    const uuids = [...new Set(Object.values(uuidByPhone))];
+    if (uuids.length) {
+      const locs = await sb.get('delivery_driver_locations', {
+        select: 'driver_id,lat,lng,updated_at',
+        driver_id: `in.(${uuids.join(',')})`,
+        order: 'updated_at.desc',
+      });
+      const locByUuid = {};
+      for (const l of locs || []) {
+        if (!locByUuid[l.driver_id]) locByUuid[l.driver_id] = l;
+      }
+      for (const [phone, uuid] of Object.entries(uuidByPhone)) {
+        if (locByUuid[uuid]) locByPhone[phone] = locByUuid[uuid];
+      }
     }
   }
   return { orders: (rows || []).map((r) => shapeOrder(r, rankMap.get(r.id), locByPhone[r.driver_phone] || null)) };
