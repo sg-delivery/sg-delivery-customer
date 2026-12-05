@@ -648,6 +648,65 @@ async function cancelOrder(body) {
   return { sgId: rank, sgNumber: sgNumber(rank), status: 'cancelled' };
 }
 
+// ============================ Saved addresses ============================
+// The customer's own saved pickup / drop-off addresses (Home, Office,
+// regular drop-offs). Ownership is checked server-side: every call needs
+// the signed-in customer's session, and delete is filtered by customer_id
+// so one customer can never delete another's address.
+
+function shapeSavedAddress(r) {
+  return {
+    id: r.id,
+    label: r.label,
+    address: r.address,
+    level: r.level || '',
+    unit: r.unit || '',
+    lat: r.lat ?? null,
+    lng: r.lng ?? null,
+    createdAt: r.created_at,
+  };
+}
+
+async function listSavedAddresses(body) {
+  const { customer } = await requireCustomer(body);
+  const rows = await sb.get('delivery_saved_addresses', {
+    select: '*',
+    customer_id: `eq.${customer.id}`,
+    order: 'created_at.asc',
+    limit: '100',
+  });
+  return { addresses: (rows || []).map(shapeSavedAddress) };
+}
+
+async function saveSavedAddress(body) {
+  const { customer } = await requireCustomer(body);
+  const label = String(body.label || '').trim();
+  const address = String(body.address || '').trim();
+  if (!label) err('Give the address a label, e.g. Home or Office.');
+  if (!address) err('Enter an address to save.');
+  const inserted = await sb.post('delivery_saved_addresses', {
+    customer_id: customer.id,
+    label: label.slice(0, 40),
+    address,
+    level: body.level ? String(body.level).trim() : null,
+    unit: body.unit ? String(body.unit).trim() : null,
+    lat: body.lat != null && body.lat !== '' ? Number(body.lat) : null,
+    lng: body.lng != null && body.lng !== '' ? Number(body.lng) : null,
+  });
+  const row = inserted && inserted[0] ? inserted[0] : null;
+  return { address: row ? shapeSavedAddress(row) : null };
+}
+
+async function deleteSavedAddress(body) {
+  const { customer } = await requireCustomer(body);
+  if (!body.id) err('Choose an address to delete.');
+  await sb.del('delivery_saved_addresses', {
+    id: `eq.${body.id}`,
+    customer_id: `eq.${customer.id}`,
+  });
+  return { deleted: true };
+}
+
 async function listMessages(body) {
   const { uuid, rank } = await resolveSgId(body.orderId);
   const rows = await sb.get('delivery_order_messages', {
@@ -831,6 +890,9 @@ const ACTIONS = {
   completeHitPayPayment,
   listCustomerOrders,
   cancelOrder,
+  listSavedAddresses,
+  saveSavedAddress,
+  deleteSavedAddress,
   listMessages,
   sendMessage,
   getCustomerAdminChat,
