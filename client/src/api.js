@@ -123,6 +123,7 @@ export function normOrder(o) {
     driverPlate: o.driver_plate ?? o.driverPlate ?? '',
     driverLat: lat,
     driverLng: lng,
+    driverLocUpdatedAt: o.driver_loc_updated_at ?? o.driverLocUpdatedAt ?? null,
     pickupPhotoUrl: o.pickup_photo_url ?? o.pickupPhotoUrl ?? o.proof_pickup_photo ?? '',
     dropoffPhotoUrl: o.dropoff_photo_url ?? o.dropoffPhotoUrl ?? o.proof_dropoff_photo ?? '',
     scheduledAt: o.scheduled_at ?? o.scheduledAt ?? o.pickup_at ?? '',
@@ -185,6 +186,23 @@ export const completeHitPayPayment = (paymentRequestId, customerToken) =>
   apiCall('completeHitPayPayment', { paymentRequestId, customerToken })
 export const listCustomerOrders = (token, limit = 50) =>
   apiCall('listCustomerOrders', { token, limit })
+export const listNearbyDrivers = (token) => apiCall('listNearbyDrivers', { token })
+
+// Nearby driver: positions only — no names, phones or plates. Returns
+// null for a row without usable coordinates.
+export function normNearbyDriver(d) {
+  if (!d) return null
+  const lat = d.lat ?? null
+  const lng = d.lng ?? null
+  if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)) return null
+  return {
+    id: d.id ?? `${lat},${lng}`,
+    lat,
+    lng,
+    updatedAt: d.updatedAt ?? d.updated_at ?? null,
+    vehicle: d.vehicle ?? null,
+  }
+}
 export const cancelOrder = (id) => apiCall('cancelOrder', { id })
 export const listSavedAddresses = (token) => apiCall('listSavedAddresses', { token })
 export const saveSavedAddress = (token, address) =>

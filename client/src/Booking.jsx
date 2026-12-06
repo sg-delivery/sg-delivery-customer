@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AddressField from './AddressField'
 import RouteMap from './RouteMap'
+import NearbyDriversMap from './NearbyDriversMap'
 import {
   getQuote,
   createOrder,
@@ -14,6 +15,8 @@ import {
   listSavedAddresses,
   saveSavedAddress,
   deleteSavedAddress,
+  listNearbyDrivers,
+  normNearbyDriver,
 } from './api'
 import {
   ADDONS,
@@ -83,6 +86,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [hitpayConnected, setHitpayConnected] = useState(false)
   const [confirmation, setConfirmation] = useState(null)
   const [savedAddresses, setSavedAddresses] = useState([])
+  const [nearbyDrivers, setNearbyDrivers] = useState([])
   const geocodedRef = useRef({})
 
   // Saved addresses (Home / Office / regular drop-offs), loaded once.
@@ -99,6 +103,25 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   useEffect(() => {
     loadSavedAddresses()
   }, [loadSavedAddresses])
+
+  // Drivers near you — on-duty drivers with a fresh position, refreshed
+  // every 15s while the booking tab is open. A failed load is swallowed
+  // silently: booking never blocks on it.
+  const loadNearbyDrivers = useCallback(async () => {
+    try {
+      const d = await listNearbyDrivers(getToken())
+      const rows = Array.isArray(d.drivers) ? d.drivers : []
+      setNearbyDrivers(rows.map(normNearbyDriver).filter(Boolean))
+    } catch {
+      // Leave the list as it is.
+    }
+  }, [])
+
+  useEffect(() => {
+    loadNearbyDrivers()
+    const t = setInterval(loadNearbyDrivers, 15000)
+    return () => clearInterval(t)
+  }, [loadNearbyDrivers])
 
   // Prefill sender from the signed-in account (editable).
   useEffect(() => {
@@ -608,6 +631,26 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
               <RouteMap points={mapPoints} height={220} />
             </div>
           )}
+
+          {/* Drivers near you */}
+          <div className="mt-4">
+            <h3 className="text-sm font-bold mb-2">Drivers near you</h3>
+            {nearbyDrivers.length > 0 ? (
+              <NearbyDriversMap
+                drivers={nearbyDrivers}
+                pickup={
+                  pickup.lat !== null && pickup.lng !== null
+                    ? { lat: pickup.lat, lng: pickup.lng }
+                    : null
+                }
+                height={220}
+              />
+            ) : (
+              <div className="text-sm text-gray-500">
+                No drivers nearby right now — your order will still go out to drivers when you book.
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Available vehicles */}

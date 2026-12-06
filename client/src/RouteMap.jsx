@@ -4,6 +4,9 @@ import L from 'leaflet'
 // Leaflet route map (OpenStreetMap tiles) with numbered pins.
 // Points: [{lat, lng, label, kind: 'pickup'|'stop'|'dropoff'}]
 // driverPos: {lat, lng} | null — live driver position while in progress.
+// driverStale: true when the driver position is older than 2 minutes —
+// the dot renders dimmed/grey and the popup says when it was last seen.
+// driverUpdatedLabel: short freshness label, e.g. 'just now' / '3 min ago'.
 
 const KIND_COLORS = {
   pickup: '#16a34a',
@@ -21,7 +24,15 @@ function pinIcon(number, kind) {
   })
 }
 
-function driverIcon() {
+function driverIcon(stale) {
+  if (stale) {
+    return L.divIcon({
+      className: '',
+      html: `<div style="width:20px;height:20px;border-radius:50%;background:#6b7280;border:3px solid #fff;box-shadow:0 0 0 4px rgba(107,114,128,.3),0 1px 4px rgba(0,0,0,.4);opacity:.75"></div>`,
+      iconSize: [20, 20],
+      iconAnchor: [10, 10],
+    })
+  }
   return L.divIcon({
     className: '',
     html: `<div style="width:20px;height:20px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 4px rgba(37,99,235,.3),0 1px 4px rgba(0,0,0,.4)"></div>`,
@@ -30,7 +41,7 @@ function driverIcon() {
   })
 }
 
-export default function RouteMap({ points = [], driverPos = null, height = 220 }) {
+export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, height = 220 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
@@ -79,13 +90,17 @@ export default function RouteMap({ points = [], driverPos = null, height = 220 }
       L.polyline(latlngs, { color: '#f97316', weight: 4, opacity: 0.85 }).addTo(layer)
     }
     if (driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)) {
-      L.marker([driverPos.lat, driverPos.lng], { icon: driverIcon() })
-        .bindPopup('Your driver')
+      L.marker([driverPos.lat, driverPos.lng], { icon: driverIcon(driverStale) })
+        .bindPopup(
+          driverStale && driverUpdatedLabel
+            ? `Your driver — last seen ${driverUpdatedLabel}`
+            : 'Your driver',
+        )
         .addTo(layer)
       latlngs.push([driverPos.lat, driverPos.lng])
     }
     map.fitBounds(L.latLngBounds(latlngs), { padding: [24, 24] })
-  }, [points, driverPos])
+  }, [points, driverPos, driverStale, driverUpdatedLabel])
 
   return (
     <div

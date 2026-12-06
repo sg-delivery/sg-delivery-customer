@@ -13,6 +13,42 @@ import { composeAddress, fmtCents, fmtDollars, formatDateTime, statusLabel, SPEE
 
 const ACTIVE_STATUSES = ['searching', 'accepted', 'arrived', 'picked_up']
 
+// Stage-aware tracking line for an order card that has a driver.
+// Delivered / cancelled orders are done, so they get no tracking line.
+function trackingLineFor(status) {
+  if (status === 'searching') return 'Finding your driver…'
+  if (status === 'accepted' || status === 'arrived') return 'Your driver is on the way to pickup'
+  if (status === 'picked_up') return 'Your driver picked up — on the way to your drop-off'
+  return null
+}
+
+// Short freshness label for a driver location timestamp, e.g. 'just now',
+// '3 min ago', 'over an hour ago'. Null when the timestamp is unusable.
+function driverFreshnessLabel(updatedAt) {
+  if (!updatedAt) return null
+  const t = new Date(updatedAt).getTime()
+  if (!Number.isFinite(t)) return null
+  const mins = Math.floor((Date.now() - t) / 60000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  return 'over an hour ago'
+}
+
+// Full freshness line shown under the driver card on an active order.
+function driverUpdatedLine(updatedAt) {
+  const label = driverFreshnessLabel(updatedAt)
+  return label ? `Driver location updated ${label}` : null
+}
+
+// A driver position is stale once it is older than 2 minutes — the driver
+// may have gone into the background, so the pin stays but renders dimmed.
+function isDriverStale(updatedAt) {
+  if (!updatedAt) return false
+  const t = new Date(updatedAt).getTime()
+  if (!Number.isFinite(t)) return false
+  return Date.now() - t > 2 * 60 * 1000
+}
+
 function vehicleLabel(key) {
   return VEHICLES.find((v) => v.key === key)?.label || key || '—'
 }
@@ -112,7 +148,14 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
       )}
 
       <div className="space-y-4">
-        {orders.map((o) => (
+        {orders.map((o) => {
+          const isActive = ACTIVE_STATUSES.includes(o.status)
+          const hasDriverPos = o.driverLat !== null && o.driverLat !== undefined
+          const trackingLine = trackingLineFor(o.status)
+          const freshnessLine = isActive && hasDriverPos ? driverUpdatedLine(o.driverLocUpdatedAt) : null
+          const driverStale = isActive && hasDriverPos ? isDriverStale(o.driverLocUpdatedAt) : false
+          const driverLabel = isActive && hasDriverPos ? driverFreshnessLabel(o.driverLocUpdatedAt) : null
+          return (
           <article key={o.id || o.sgNumber} className="rounded-2xl bg-white border border-gray-200 shadow-sm overflow-hidden">
             <div className="p-4">
               <div className="flex items-center justify-between gap-2">
@@ -171,7 +214,13 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                     {[o.driverVehicle, o.driverPlate].filter(Boolean).join(' · ')}
                     {o.driverPhone ? ` · ${o.driverPhone}` : ''}
                   </div>
-                  {ACTIVE_STATUSES.includes(o.status) && !o.driverLat && (
+                  {trackingLine && (
+                    <div className="mt-1 font-semibold text-orange-700">{trackingLine}</div>
+                  )}
+                  {isActive && hasDriverPos && freshnessLine && (
+                    <div className="text-xs text-gray-500 mt-1">{freshnessLine}</div>
+                  )}
+                  {isActive && !hasDriverPos && (
                     <div className="text-xs text-gray-500 mt-1">
                       Live tracking will appear once the driver starts sharing their location.
                     </div>
@@ -197,10 +246,12 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                         : null,
                     ].filter(Boolean)}
                     driverPos={
-                      o.driverLat !== null && o.driverLat !== undefined
+                      isActive && hasDriverPos
                         ? { lat: o.driverLat, lng: o.driverLng }
                         : null
                     }
+                    driverStale={driverStale}
+                    driverUpdatedLabel={driverLabel}
                     height={180}
                   />
                 </div>
@@ -300,7 +351,8 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
               />
             )}
           </article>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
