@@ -77,7 +77,7 @@ function AuthShell({ children }) {
 // Login
 // ---------------------------------------------------------------------------
 
-export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, notice }) {
+export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -158,13 +158,6 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
           </div>
         </form>
       </div>
-      <button
-        type="button"
-        onClick={onGoSettings}
-        className="mt-4 text-xs font-medium text-gray-600 underline"
-      >
-        Settings
-      </button>
     </AuthShell>
   )
 }
@@ -543,7 +536,7 @@ export function HitPaySettings() {
   )
 }
 
-// Settings view reachable from the sign-in page: Supabase status + HitPay.
+// Settings view (no link from the sign-in page): Supabase status + HitPay.
 export function SettingsScreen({ settings, onBack }) {
   return (
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col items-center px-5 py-8">
