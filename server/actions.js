@@ -707,6 +707,47 @@ async function deleteSavedAddress(body) {
   return { deleted: true };
 }
 
+// ============================ Customer feedback ============================
+// Feedback from the signed-in customer, stored in delivery_feedback
+// (from_type 'customer'). The table does not exist until it is created in
+// Supabase — until then this action fails with a plain Supabase error and
+// the client keeps the message so the customer can retry.
+
+async function submitCustomerFeedback(body) {
+  const { customer } = await requireCustomer(body);
+  const message = String(body.message || '').trim();
+  if (!message) err('Please write your feedback first.');
+  if (message.length > 1000) err('Feedback is limited to 1000 characters.');
+  let rating = null;
+  if (body.rating !== undefined && body.rating !== null && body.rating !== '') {
+    rating = Number(body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      err('Rating must be between 1 and 5 stars.');
+    }
+  }
+  let orderId = null;
+  if (body.orderId) {
+    const rows = await sb.get('delivery_orders', {
+      select: 'id',
+      id: `eq.${body.orderId}`,
+      customer_id: `eq.${customer.id}`,
+      limit: '1',
+    });
+    if (!rows || !rows.length) err('That order could not be found on your account.');
+    orderId = rows[0].id;
+  }
+  const inserted = await sb.post('delivery_feedback', {
+    from_type: 'customer',
+    from_id: customer.id,
+    from_name: customer.name,
+    from_phone: customer.phone,
+    order_id: orderId,
+    rating,
+    message: message.slice(0, 1000),
+  });
+  return { submitted: true, feedbackId: inserted && inserted[0] ? inserted[0].id : null };
+}
+
 async function listMessages(body) {
   const { uuid, rank } = await resolveSgId(body.orderId);
   const rows = await sb.get('delivery_order_messages', {
@@ -893,6 +934,7 @@ const ACTIONS = {
   listSavedAddresses,
   saveSavedAddress,
   deleteSavedAddress,
+  submitCustomerFeedback,
   listMessages,
   sendMessage,
   getCustomerAdminChat,
