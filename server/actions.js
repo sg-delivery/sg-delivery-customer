@@ -152,6 +152,10 @@ function shapeOrder(row, rank, driverLoc) {
     driverPlate: row.driver_plate,
     driverLat: driverLoc ? driverLoc.lat : null,
     driverLng: driverLoc ? driverLoc.lng : null,
+    // When the driver's last shared location was recorded (ISO string).
+    // The client shows this as "Driver location updated … ago" and dims
+    // the map pin once it is stale; null when no location is on file.
+    driverLocUpdatedAt: driverLoc && driverLoc.updated_at ? String(driverLoc.updated_at) : null,
     pickupPhotoUrl: photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
     dropoffPhotoUrl: photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo'),
     distanceKm: row.distance_km,
@@ -631,6 +635,89 @@ async function listCustomerOrders(body) {
   return { orders: (rows || []).map((r) => shapeOrder(r, rankMap.get(r.id), locByPhone[r.driver_phone] || null)) };
 }
 
+// ============================ Drivers near you ============================
+// Positions only — no names, phones, plates, NRIC or bank details ever
+// leave the server here. A driver counts as nearby only while on duty
+// and their last shared position is under 5 minutes old.
+const NEARBY_FRESH_MS = 5 * 60 * 1000;
+
+// Pure freshness check (unit-tested): 4 minutes old counts, 6 minutes
+// does not. A position a few seconds in the future (clock skew) counts.
+function isFreshLocation(updatedAt, nowMs) {
+  const t = new Date(updatedAt).getTime();
+  if (!Number.isFinite(t)) return false;
+  const ageMs = nowMs - t;
+  return ageMs <= NEARBY_FRESH_MS && ageMs >= -60000;
+}
+
+// Driver rows store mode_of_transport as a vehicle key ('car', 'van17')
+// or a raw label ('Car', 'MPV') — normalise both to a short label.
+// Unknown values return null and the vehicle field is omitted.
+const NEARBY_VEHICLE_LABELS = {
+  courier: 'Courier',
+  car: 'Car',
+  mpv: 'MPV',
+  van17: 'Van 1.7m',
+  van17m: 'Van 1.7m',
+  van24: 'Van 2.4m',
+  van24m: 'Van 2.4m',
+  lorry10: 'Lorry 10ft',
+  lorry10ft: 'Lorry 10ft',
+  lorry14: 'Lorry 14ft',
+  lorry14ft: 'Lorry 14ft',
+  lorry24: 'Lorry 24ft',
+  lorry24ft: 'Lorry 24ft',
+  biketowing: 'Bike Towing',
+  cartowing: 'Car Towing',
+};
+
+function nearbyVehicleLabel(raw) {
+  if (!raw) return null;
+  const key = String(raw).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return NEARBY_VEHICLE_LABELS[key] || null;
+}
+
+async function listNearbyDrivers(body) {
+  await requireCustomer(body);
+  // On duty and eligible to take jobs — suspended and unapproved drivers
+  // can never be on duty, so they never appear here either.
+  const drivers = await sb.get('delivery_drivers', {
+    select: 'id,mode_of_transport',
+    on_duty: 'eq.true',
+    suspended: 'eq.false',
+    approved: 'eq.true',
+  });
+  if (!drivers || !drivers.length) return { drivers: [] };
+  const uuids = [...new Set(drivers.map((d) => driverLocationUuid(d.id)))];
+  const locs = await sb.get('delivery_driver_locations', {
+    select: 'driver_id,lat,lng,updated_at',
+    driver_id: `in.(${uuids.join(',')})`,
+    order: 'updated_at.desc',
+  });
+  const locByUuid = {};
+  for (const l of locs || []) {
+    if (!locByUuid[l.driver_id]) locByUuid[l.driver_id] = l;
+  }
+  const now = Date.now();
+  const out = [];
+  for (const d of drivers) {
+    const loc = locByUuid[driverLocationUuid(d.id)];
+    if (!loc) continue;
+    if (!Number.isFinite(loc.lat) || !Number.isFinite(loc.lng)) continue;
+    if (!isFreshLocation(loc.updated_at, now)) continue;
+    const entry = {
+      id: driverLocationUuid(d.id),
+      lat: loc.lat,
+      lng: loc.lng,
+      updatedAt: loc.updated_at,
+    };
+    const vehicle = nearbyVehicleLabel(d.mode_of_transport);
+    if (vehicle) entry.vehicle = vehicle;
+    out.push(entry);
+  }
+  return { drivers: out };
+}
+
 async function cancelOrder(body) {
   const { uuid, rank } = await resolveSgId(body.id);
   const order = await getOrderByUuid(uuid);
@@ -930,6 +1017,7 @@ const ACTIONS = {
   startHitPayPayment,
   completeHitPayPayment,
   listCustomerOrders,
+  listNearbyDrivers,
   cancelOrder,
   listSavedAddresses,
   saveSavedAddress,
@@ -950,3 +1038,6 @@ const ACTIONS = {
 };
 
 module.exports = { ACTIONS };
+
+// Test-only exports (pure helpers, no I/O): freshness + vehicle labels.
+module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS };
