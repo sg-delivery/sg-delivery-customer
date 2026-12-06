@@ -190,6 +190,8 @@ export const listSavedAddresses = (token) => apiCall('listSavedAddresses', { tok
 export const saveSavedAddress = (token, address) =>
   apiCall('saveSavedAddress', { token, ...address })
 export const deleteSavedAddress = (token, id) => apiCall('deleteSavedAddress', { token, id })
+export const submitCustomerFeedback = (token, { rating, message, orderId }) =>
+  apiCall('submitCustomerFeedback', { token, rating, message, orderId })
 export const listMessages = (orderId) => apiCall('listMessages', { orderId })
 export const sendMessage = (orderId, sender, body) =>
   apiCall('sendMessage', { orderId, sender, body })

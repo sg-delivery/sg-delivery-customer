@@ -17,7 +17,7 @@ function vehicleLabel(key) {
   return VEHICLES.find((v) => v.key === key)?.label || key || '—'
 }
 
-export default function Orders({ onOpenAdminChat, onBookAgain }) {
+export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback }) {
   const [orders, setOrders] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -77,6 +77,18 @@ export default function Orders({ onOpenAdminChat, onBookAgain }) {
         <div>
           <div className="font-bold">Message Admin</div>
           <div className="text-sm text-gray-500">Questions about an order or payment? Chat with us.</div>
+        </div>
+        <span className="text-brand-600 font-bold">›</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={onOpenFeedback}
+        className="w-full rounded-2xl bg-white border border-gray-200 shadow-sm p-4 flex items-center justify-between text-left mb-4"
+      >
+        <div>
+          <div className="font-bold">Give feedback</div>
+          <div className="text-sm text-gray-500">Tell us how your delivery went — rate it and leave a message.</div>
         </div>
         <span className="text-brand-600 font-bold">›</span>
       </button>

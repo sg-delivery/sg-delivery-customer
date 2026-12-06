@@ -18,6 +18,7 @@ import PasswordField from './PasswordField'
 import Booking from './Booking'
 import Orders from './Orders'
 import AdminChat from './AdminChat'
+import Feedback from './Feedback'
 import {
   ForgotScreen,
   LoginScreen,
@@ -30,7 +31,7 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|booking|orders|account|adminChat
+  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|booking|orders|account|adminChat|feedback
   const [customer, setCustomer] = useState(() => getStoredCustomer())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
@@ -337,8 +338,13 @@ export default function App() {
           />
         )}
         {view === 'orders' && (
-          <Orders onOpenAdminChat={() => goView('adminChat')} onBookAgain={handleBookAgain} />
+          <Orders
+            onOpenAdminChat={() => goView('adminChat')}
+            onBookAgain={handleBookAgain}
+            onOpenFeedback={() => goView('feedback')}
+          />
         )}
+        {view === 'feedback' && <Feedback />}
         {view === 'account' && (
           <AccountScreen
             customer={customer}
@@ -350,10 +356,11 @@ export default function App() {
 
       {/* Bottom navigation — signed-in only; disabled while chat is locked */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-20">
-        <div className="max-w-2xl mx-auto grid grid-cols-3">
+        <div className="max-w-2xl mx-auto grid grid-cols-4">
           {[
             { key: 'booking', label: 'Book' },
             { key: 'orders', label: 'My Orders' },
+            { key: 'feedback', label: 'Feedback' },
             { key: 'account', label: 'Account' },
           ].map((t) => (
             <button
