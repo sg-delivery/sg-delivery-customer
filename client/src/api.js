@@ -124,6 +124,15 @@ export function normOrder(o) {
     driverLat: lat,
     driverLng: lng,
     driverLocUpdatedAt: o.driver_loc_updated_at ?? o.driverLocUpdatedAt ?? null,
+    // ERP pass-through. The columns may not exist in the live database yet
+    // (SQL not run) — the server then omits them and we default to [] / 0,
+    // so the app never breaks and shows nothing extra until charges exist.
+    erpCharges: Array.isArray(o.erp_charges)
+      ? o.erp_charges
+      : Array.isArray(o.erpCharges)
+        ? o.erpCharges
+        : [],
+    erpTotalCents: o.erp_total_cents ?? o.erpTotalCents ?? 0,
     pickupPhotoUrl: o.pickup_photo_url ?? o.pickupPhotoUrl ?? o.proof_pickup_photo ?? '',
     dropoffPhotoUrl: o.dropoff_photo_url ?? o.dropoffPhotoUrl ?? o.proof_dropoff_photo ?? '',
     scheduledAt: o.scheduled_at ?? o.scheduledAt ?? o.pickup_at ?? '',

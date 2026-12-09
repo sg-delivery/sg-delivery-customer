@@ -7,6 +7,15 @@ import L from 'leaflet'
 // driverStale: true when the driver position is older than 2 minutes —
 // the dot renders dimmed/grey and the popup says when it was last seen.
 // driverUpdatedLabel: short freshness label, e.g. 'just now' / '3 min ago'.
+// nextTarget: {lat, lng} | null — where the driver is heading next
+// (pickup while accepted/arrived, drop-off once picked up); a dashed line
+// connects the driver dot to it.
+//
+// No-jump rule: the parent rebuilds the points array on every render, so
+// its identity changes constantly. We compare the stop set BY VALUE and
+// only fitBounds when it actually changes (first mount / stops change).
+// Driver updates only move the marker; if the driver leaves the visible
+// area we pan to them WITHOUT resetting the user's zoom.
 
 const KIND_COLORS = {
   pickup: '#16a34a',
@@ -41,10 +50,12 @@ function driverIcon(stale) {
   })
 }
 
-export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, height = 220 }) {
+export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, nextTarget = null, height = 220 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  // Value key of the last stop set we fitted bounds to. Null = never fitted.
+  const fittedKeyRef = useRef(null)
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -78,6 +89,7 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
     const valid = points.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng))
     if (valid.length === 0) {
       map.setView([1.3521, 103.8198], 11)
+      fittedKeyRef.current = null
       return
     }
     const latlngs = valid.map((p) => [p.lat, p.lng])
@@ -89,7 +101,8 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
     if (latlngs.length > 1) {
       L.polyline(latlngs, { color: '#f97316', weight: 4, opacity: 0.85 }).addTo(layer)
     }
-    if (driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)) {
+    const hasDriver = driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)
+    if (hasDriver) {
       L.marker([driverPos.lat, driverPos.lng], { icon: driverIcon(driverStale) })
         .bindPopup(
           driverStale && driverUpdatedLabel
@@ -97,10 +110,33 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
             : 'Your driver',
         )
         .addTo(layer)
-      latlngs.push([driverPos.lat, driverPos.lng])
+      // Dashed line from the driver dot to where they are heading next.
+      if (nextTarget && Number.isFinite(nextTarget.lat) && Number.isFinite(nextTarget.lng)) {
+        L.polyline(
+          [
+            [driverPos.lat, driverPos.lng],
+            [nextTarget.lat, nextTarget.lng],
+          ],
+          { color: '#2563eb', weight: 3, opacity: 0.8, dashArray: '6 6' },
+        ).addTo(layer)
+      }
     }
-    map.fitBounds(L.latLngBounds(latlngs), { padding: [24, 24] })
-  }, [points, driverPos, driverStale, driverUpdatedLabel])
+    // Fit bounds only when the stop set actually changed (by value) —
+    // never on driver updates, or every poll yanks zoom/centre back.
+    const pointsKey = JSON.stringify(valid.map((p) => [p.lat, p.lng, p.kind || 'stop']))
+    if (pointsKey !== fittedKeyRef.current) {
+      const bounds = latlngs.slice()
+      if (hasDriver) bounds.push([driverPos.lat, driverPos.lng])
+      map.fitBounds(L.latLngBounds(bounds), { padding: [24, 24] })
+      fittedKeyRef.current = pointsKey
+      return
+    }
+    // Stop set unchanged: just keep the driver in view. Pan (no zoom
+    // change) only if they have left the visible area.
+    if (hasDriver && !map.getBounds().contains([driverPos.lat, driverPos.lng])) {
+      map.panTo([driverPos.lat, driverPos.lng], { animate: true })
+    }
+  }, [points, driverPos, driverStale, driverUpdatedLabel, nextTarget])
 
   return (
     <div
