@@ -152,6 +152,12 @@ function shapeOrder(row, rank, driverLoc) {
     driverPlate: row.driver_plate,
     driverLat: driverLoc ? driverLoc.lat : null,
     driverLng: driverLoc ? driverLoc.lng : null,
+    // ERP pass-through (columns added by supabase-schema-delivery-erp.sql,
+    // NOT run yet as of 2026-12-09). Tolerate them missing: defaults [] / 0
+    // so My Orders never breaks before the SQL runs. ERP is on top of the
+    // fare, 100% to the driver, never part of the fare split.
+    erpCharges: Array.isArray(row.erp_charges) ? row.erp_charges : [],
+    erpTotalCents: row.erp_total_cents != null ? row.erp_total_cents : 0,
     // When the driver's last shared location was recorded (ISO string).
     // The client shows this as "Driver location updated … ago" and dims
     // the map pin once it is stale; null when no location is on file.
