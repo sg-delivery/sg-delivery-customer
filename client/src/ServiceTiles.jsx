@@ -26,11 +26,24 @@ function ParcelIcon() {
 }
 
 function CarIcon() {
+  // Generic sedan silhouette, side view: orange body and cabin, white
+  // windows, two dark wheels. Plain generic shape — no brand logo.
   return (
-    <svg viewBox="0 0 24 24" className="w-12 h-12" fill="#ff6b35" aria-hidden="true">
-      <path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11v6h-2v-1.5H7V17H5v-6z" />
-      <circle cx="7.5" cy="17.5" r="1.6" />
-      <circle cx="16.5" cy="17.5" r="1.6" />
+    <svg viewBox="0 0 96 44" className="w-24 h-11" aria-hidden="true">
+      {/* lower body */}
+      <rect x="6" y="22" width="84" height="11" rx="4" fill="#ff6b35" />
+      {/* cabin / roof */}
+      <path d="M32 23 L42 12 Q43 11 45 11 H60 Q62 11 63 12 L72 23 Z" fill="#ff6b35" />
+      {/* windows */}
+      <path d="M37 21 L45 14.5 L52 14.5 L52 21 Z" fill="#ffffff" />
+      <path d="M55 14.5 L59 14.5 L67 21 L55 21 Z" fill="#ffffff" />
+      {/* headlight */}
+      <rect x="85" y="25" width="4" height="2.5" rx="1" fill="#ffe08a" />
+      {/* wheels */}
+      <circle cx="26" cy="33" r="7" fill="#071426" />
+      <circle cx="26" cy="33" r="2.8" fill="#eef4fb" />
+      <circle cx="70" cy="33" r="7" fill="#071426" />
+      <circle cx="70" cy="33" r="2.8" fill="#eef4fb" />
     </svg>
   )
 }
