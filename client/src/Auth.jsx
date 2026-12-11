@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import PasswordField from './PasswordField'
+import GoRideButton from './GoRideButton'
 import {
   getSupabaseSettings,
   saveSupabaseKey,
@@ -157,6 +158,11 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
             </button>
           </div>
         </form>
+        {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
+            Visible without logging in. */}
+        <div className="mt-6 border-t border-gray-200 pt-5">
+          <GoRideButton className="w-full" />
+        </div>
       </div>
     </AuthShell>
   )

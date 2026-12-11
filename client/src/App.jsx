@@ -19,6 +19,7 @@ import Booking from './Booking'
 import Orders from './Orders'
 import AdminChat from './AdminChat'
 import Feedback from './Feedback'
+import GoRideButton from './GoRideButton'
 import {
   ForgotScreen,
   LoginScreen,
@@ -327,6 +328,15 @@ export default function App() {
       )}
 
       <main className="flex-1 min-h-0">
+        {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
+            Shown on the signed-in home (Book tab) only. It lives in the
+            app shell above the booking view; it is not part of the booking
+            form and does not change booking in any way. */}
+        {view === 'booking' && (
+          <div className="px-4 pt-3 max-w-2xl mx-auto w-full">
+            <GoRideButton className="w-full" />
+          </div>
+        )}
         {view === 'booking' && (
           <Booking
             customer={customer}
