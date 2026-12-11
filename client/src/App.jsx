@@ -19,7 +19,7 @@ import Booking from './Booking'
 import Orders from './Orders'
 import AdminChat from './AdminChat'
 import Feedback from './Feedback'
-import GoRideButton from './GoRideButton'
+import ServiceTiles from './ServiceTiles'
 import {
   ForgotScreen,
   LoginScreen,
@@ -328,13 +328,16 @@ export default function App() {
       )}
 
       <main className="flex-1 min-h-0">
-        {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
-            Shown on the signed-in home (Book tab) only. It lives in the
-            app shell above the booking view; it is not part of the booking
-            form and does not change booking in any way. */}
+        {/* Delivery + GoRide tiles side by side, shown on the signed-in
+            home (Book tab) only. They live in the app shell above the
+            booking view; they are not part of the booking form and do not
+            change booking in any way. Delivery scrolls back to the top of
+            the booking form; GoRide links out to GoRide SG on Google Play. */}
         {view === 'booking' && (
           <div className="px-4 pt-3 max-w-2xl mx-auto w-full">
-            <GoRideButton className="w-full" />
+            <ServiceTiles
+              onDelivery={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            />
           </div>
         )}
         {view === 'booking' && (

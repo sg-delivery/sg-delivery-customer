@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PasswordField from './PasswordField'
-import GoRideButton from './GoRideButton'
+import ServiceTiles from './ServiceTiles'
 import {
   getSupabaseSettings,
   saveSupabaseKey,
@@ -83,6 +83,11 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const loginIdRef = useRef(null)
+
+  // Delivery tile on the login screen: you are already in the sign-in
+  // flow, so it focuses the phone/email field.
+  const focusLogin = () => loginIdRef.current?.focus()
 
   const submit = async (e) => {
     e.preventDefault()
@@ -120,6 +125,7 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
             </label>
             <input
               type="text"
+              ref={loginIdRef}
               value={loginId}
               onChange={(e) => setLoginId(e.target.value)}
               placeholder="Phone number or email"
@@ -158,10 +164,11 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
             </button>
           </div>
         </form>
-        {/* GoRide cross-promotion — link out to GoRide SG on Google Play.
-            Visible without logging in. */}
+        {/* Delivery + GoRide tiles side by side. Delivery focuses the
+            sign-in form (you sign in to book); GoRide links out to
+            GoRide SG on Google Play. Visible without logging in. */}
         <div className="mt-6 border-t border-gray-200 pt-5">
-          <GoRideButton className="w-full" />
+          <ServiceTiles onDelivery={focusLogin} />
         </div>
       </div>
     </AuthShell>
