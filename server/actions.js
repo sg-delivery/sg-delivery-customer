@@ -102,14 +102,24 @@ function splitLevelUnit(addr) {
   return { level: null, unit: null };
 }
 
-function photoUrl(row, urlCol, pathCol, proofCol) {
-  if (row[urlCol]) return row[urlCol];
-  if (row[pathCol]) return sb.publicPhotoUrl(row[pathCol]);
-  if (row[proofCol]) return sb.publicPhotoUrl(row[proofCol]);
-  return null;
+// Signed, short-lived photo URL for the client (see supabase.js).
+// Path columns win over legacy stored URLs, which are re-signed from
+// their path when they point at our bucket. Extra columns are further
+// fallbacks (e.g. delivery_photo_path for the drop-off photo, which is
+// where the driver/staff upload actually stores it).
+async function photoUrl(row, urlCol, pathCol, proofCol, ...extraCols) {
+  const value = row[pathCol]
+    || extraCols.map((c) => row[c]).find(Boolean)
+    || row[proofCol]
+    || row[urlCol];
+  return value ? sb.signedPhotoUrl(value) : null;
 }
 
-function shapeOrder(row, rank, driverLoc) {
+async function shapeOrder(row, rank, driverLoc) {
+  const [pickupPhotoUrl, dropoffPhotoUrl] = await Promise.all([
+    photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
+    photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo', 'delivery_photo_path'),
+  ]);
   const priceCents = row.price != null ? Math.round(Number(row.price) * 100) : null;
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
@@ -162,8 +172,8 @@ function shapeOrder(row, rank, driverLoc) {
     // The client shows this as "Driver location updated … ago" and dims
     // the map pin once it is stale; null when no location is on file.
     driverLocUpdatedAt: driverLoc && driverLoc.updated_at ? String(driverLoc.updated_at) : null,
-    pickupPhotoUrl: photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
-    dropoffPhotoUrl: photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo'),
+    pickupPhotoUrl,
+    dropoffPhotoUrl,
     distanceKm: row.distance_km,
     estimatedTime: row.estimated_time,
     scheduledAt: row.scheduled_at,
@@ -638,7 +648,7 @@ async function listCustomerOrders(body) {
       }
     }
   }
-  return { orders: (rows || []).map((r) => shapeOrder(r, rankMap.get(r.id), locByPhone[r.driver_phone] || null)) };
+  return { orders: await Promise.all((rows || []).map((r) => shapeOrder(r, rankMap.get(r.id), locByPhone[r.driver_phone] || null))) };
 }
 
 // ============================ Drivers near you ============================
