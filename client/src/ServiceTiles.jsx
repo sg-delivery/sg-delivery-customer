@@ -1,18 +1,19 @@
 // ---------------------------------------------------------------------------
-// Service tiles — Delivery and GoRide side by side on the home screen.
-// Two equal tiles in one row:
+// Service tiles — Delivery and GoRide side by side on the home screen,
+// with a Buy Now Pay Later card below (added 2026-12-20).
 //   - Delivery tile: SG Delivery / Book a delivery. Tapping it runs the
 //     onDelivery action the screen passes in (sign-up / sign-in flow while
 //     signed out, scroll to the booking form while signed in).
 //   - GoRide tile: GoRide SG / Need a ride? Link out ONLY to the GoRide SG
 //     app on Google Play (new tab). It does not book rides and does not
 //     change anything in this app.
-// NOTE: the GoRide SG Play page is still a draft in review, so the link
-// only opens for users once Google publishes GoRide SG.
+//   - PayLater card: link out ONLY to paylater-sg.onrender.com.
 // ---------------------------------------------------------------------------
 
 const GORIDE_PLAY_URL =
   'https://play.google.com/store/apps/details?id=com.goridesg.customer'
+
+const PAYLATER_URL = 'https://paylater-sg.onrender.com'
 
 function ParcelIcon() {
   return (
@@ -48,28 +49,57 @@ function CarIcon() {
   )
 }
 
+function PremiumCard({ label, title, text, href = GORIDE_PLAY_URL, cardClass = 'bg-black border-[#e6b93d]', labelClass = 'bg-[#e6b93d] text-black', titleClass = 'text-[#e6b93d]' }) {
+  // Black/gold card matching Jayson's GoRide app photo. Link out only.
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`block rounded-2xl border px-4 py-3 text-left ${cardClass}`}
+    >
+      <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${labelClass}`}>
+        {label}
+      </span>
+      <span className={`mt-1.5 block text-base font-bold ${titleClass}`}>{title}</span>
+      <span className="mt-0.5 block text-xs leading-snug text-white">{text}</span>
+    </a>
+  )
+}
+
 export default function ServiceTiles({ onDelivery, className = '' }) {
   return (
-    <div className={`grid grid-cols-2 gap-3 ${className}`}>
-      <button
-        type="button"
-        onClick={onDelivery}
-        className="rounded-2xl bg-[#eef4fb] px-3 py-4 flex flex-col items-center gap-1"
-      >
-        <ParcelIcon />
-        <span className="text-base font-bold text-gray-900">SG Delivery</span>
-        <span className="text-xs text-gray-500">Book a delivery</span>
-      </button>
-      <a
-        href={GORIDE_PLAY_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="rounded-2xl bg-[#eef4fb] px-3 py-4 flex flex-col items-center gap-1"
-      >
-        <CarIcon />
-        <span className="text-base font-bold text-gray-900">GoRide SG</span>
-        <span className="text-xs text-gray-500">Need a ride?</span>
-      </a>
+    <div className={`space-y-3 ${className}`}>
+      <div className="grid grid-cols-2 gap-3">
+        <button
+          type="button"
+          onClick={onDelivery}
+          className="rounded-2xl bg-[#eef4fb] px-3 py-4 flex flex-col items-center gap-1"
+        >
+          <ParcelIcon />
+          <span className="text-base font-bold text-gray-900">SG Delivery</span>
+          <span className="text-xs text-gray-500">Book a delivery</span>
+        </button>
+        <a
+          href={GORIDE_PLAY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rounded-2xl bg-[#eef4fb] px-3 py-4 flex flex-col items-center gap-1"
+        >
+          <CarIcon />
+          <span className="text-base font-bold text-gray-900">GoRide SG</span>
+          <span className="text-xs text-gray-500">Need a ride?</span>
+        </a>
+      </div>
+      <PremiumCard
+        label="BUY NOW PAY LATER"
+        title="📱 PayLater SG"
+        text="Phones on weekly payments. Tap to shop ›"
+        href={PAYLATER_URL}
+        cardClass="bg-[#1b1035] border-[#8b5cf6]"
+        labelClass="bg-[#8b5cf6] text-white"
+        titleClass="text-[#c4b5fd]"
+      />
     </div>
   )
 }
