@@ -41,6 +41,13 @@ function captureBookingPrefill() {
     if (q.get('prefill') === '1') {
       const clip = (v, n) => (v || '').trim().slice(0, n)
       const prefill = {
+        pickup: {
+          address: clip(q.get('pickup'), 300),
+          lat: null,
+          lng: null,
+          level: clip(q.get('pickupLevel'), 20),
+          unit: clip(q.get('pickupUnit'), 20),
+        },
         dropoff: {
           address: clip(q.get('dropoff'), 300),
           lat: null,
@@ -82,7 +89,7 @@ export default function App() {
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [bookingPrefill, setBookingPrefill] = useState(() => captureBookingPrefill()) // "Book again" / supplier prefill link
   const [notice, setNotice] = useState(() =>
-    bookingPrefill ? 'Delivery details received — log in, then just fill in your pickup address.' : '',
+    bookingPrefill ? 'Delivery details received — log in and check pickup / drop-off before booking.' : '',
   )
   const [chatLocked, setChatLocked] = useState(false)
   const [hitpayResult, setHitpayResult] = useState(null) // {sgNumber, totalCents} | {error}
