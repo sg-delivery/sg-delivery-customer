@@ -73,6 +73,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [speed, setSpeed] = useState('regular')
   const [addons, setAddons] = useState([])
   const [payment, setPayment] = useState('Cash')
+  const [supplierPay, setSupplierPay] = useState(null) // {orderId, token} Pay by Supplier
   const [scheduleType, setScheduleType] = useState('now')
   const [scheduledAt, setScheduledAt] = useState('')
   const [cardNumber, setCardNumber] = useState('')
@@ -278,6 +279,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     setSpeed('regular')
     setAddons([])
     setPayment('Cash')
+    setSupplierPay(null)
     setScheduleType('now')
     setScheduledAt('')
     setCardNumber('')
@@ -312,6 +314,13 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     if (prefill.item || prefill.notes) {
       setItemNotes([prefill.item, prefill.notes].filter(Boolean).join(' — '))
     }
+    // Pay by Supplier: only from a PayLater Book-delivery link carrying
+    // the one-time order token. Auto-select it; fare auto-deducts from
+    // the supplier's PayLater payout after booking is confirmed.
+    if (prefill.paylaterOrderId && prefill.paylaterToken) {
+      setSupplierPay({ orderId: prefill.paylaterOrderId, token: prefill.paylaterToken })
+      setPayment('Supplier')
+    }
     onPrefillApplied?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill])
@@ -338,6 +347,9 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       recipientName: recipientName.trim(),
       recipientPhone: recipientPhone.trim(),
       paymentMethod: payment,
+      ...(payment === 'Supplier' && supplierPay
+        ? { paylaterOrderId: supplierPay.orderId, paylaterToken: supplierPay.token }
+        : {}),
       scheduleType,
       scheduledAt:
         scheduleType === 'later' && scheduledAt ? new Date(scheduledAt).toISOString() : '',
@@ -433,7 +445,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
             </div>
             <div className="flex justify-between">
               <span className="text-gray-500 text-sm">Payment</span>
-              <span className="font-semibold">{payment}</span>
+              <span className="font-semibold">{payment === 'Supplier' ? 'Pay by Supplier' : payment}</span>
             </div>
           </div>
           <div className="mt-6 space-y-2">
@@ -753,8 +765,8 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
         {/* Payment */}
         <div className="mt-5 rounded-2xl bg-white border border-gray-200 p-4">
           <h2 className="text-base font-bold mb-2">Payment</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {['Cash', 'Card', 'Wallet'].map((m) => (
+          <div className={`grid gap-2 ${supplierPay ? 'grid-cols-2' : 'grid-cols-3'}`}>
+            {(supplierPay ? ['Cash', 'Card', 'Wallet', 'Supplier'] : ['Cash', 'Card', 'Wallet']).map((m) => (
               <button
                 key={m}
                 type="button"
@@ -765,11 +777,17 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
                     : 'border-gray-200 text-gray-700'
                 }`}
               >
-                {m}
+                {m === 'Supplier' ? 'Pay by Supplier' : m}
               </button>
             ))}
           </div>
 
+          {payment === 'Supplier' && supplierPay && (
+            <p className="text-xs text-gray-600 mt-3">
+              Pay by Supplier: no cash/card now — the delivery fare is automatically
+              deducted from the supplier&apos;s PayLater payout.
+            </p>
+          )}
           {payment === 'Card' && hitpayConnected && (
             <p className="text-xs text-gray-600 mt-3">
               You will be redirected to HitPay secure checkout to pay by card.

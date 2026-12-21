@@ -53,6 +53,10 @@ function captureBookingPrefill() {
         recipientPhone: clip(q.get('recipientPhone'), 30),
         item: clip(q.get('item'), 300),
         notes: clip(q.get('notes'), 500),
+        // Pay by Supplier (PayLater): one-time order token, parked with
+        // the prefill so it survives login; URL is cleaned below.
+        paylaterOrderId: clip(q.get('paylaterOrderId'), 80),
+        paylaterToken: clip(q.get('paylaterToken'), 120),
       }
       if (prefill.dropoff.address || prefill.recipientName || prefill.item) {
         sessionStorage.setItem(PREFILL_KEY, JSON.stringify(prefill))
