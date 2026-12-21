@@ -56,6 +56,7 @@ function captureBookingPrefill() {
           unit: clip(q.get('dropoffUnit'), 20),
         },
         senderName: clip(q.get('senderName'), 100),
+        senderPhone: clip(q.get('senderPhone'), 30),
         recipientName: clip(q.get('recipientName'), 100),
         recipientPhone: clip(q.get('recipientPhone'), 30),
         item: clip(q.get('item'), 300),

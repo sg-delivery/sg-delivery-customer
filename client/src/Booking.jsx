@@ -309,6 +309,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     }
     // Supplier prefill link: recipient + item/payment note auto-written.
     if (prefill.senderName) setSenderName(prefill.senderName)
+    if (prefill.senderPhone) setSenderPhone(prefill.senderPhone)
     if (prefill.recipientName) setRecipientName(prefill.recipientName)
     if (prefill.recipientPhone) setRecipientPhone(prefill.recipientPhone)
     if (prefill.item || prefill.notes) {
