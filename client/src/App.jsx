@@ -28,6 +28,47 @@ import {
   SignupScreen,
 } from './Auth'
 
+// Booking prefill link (2026-12-21, Jayson): a supplier tapping
+// "Book delivery" in PayLater lands here with the recipient, drop-off
+// address, item and payment note already written in — they only fill in
+// their pickup address. Params are captured on first load and parked in
+// sessionStorage so they survive the login / sign-up screens (and a
+// refresh) until the booking form applies them once.
+const PREFILL_KEY = 'sgdc_booking_prefill'
+function captureBookingPrefill() {
+  try {
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('prefill') === '1') {
+      const clip = (v, n) => (v || '').trim().slice(0, n)
+      const prefill = {
+        dropoff: {
+          address: clip(q.get('dropoff'), 300),
+          lat: null,
+          lng: null,
+          level: clip(q.get('dropoffLevel'), 20),
+          unit: clip(q.get('dropoffUnit'), 20),
+        },
+        senderName: clip(q.get('senderName'), 100),
+        recipientName: clip(q.get('recipientName'), 100),
+        recipientPhone: clip(q.get('recipientPhone'), 30),
+        item: clip(q.get('item'), 300),
+        notes: clip(q.get('notes'), 500),
+      }
+      if (prefill.dropoff.address || prefill.recipientName || prefill.item) {
+        sessionStorage.setItem(PREFILL_KEY, JSON.stringify(prefill))
+        // Clean the URL so recipient details do not sit in the address
+        // bar / history; the parked copy above survives login.
+        window.history.replaceState({}, '', window.location.pathname)
+        return prefill
+      }
+    }
+    const parked = sessionStorage.getItem(PREFILL_KEY)
+    return parked ? JSON.parse(parked) : null
+  } catch {
+    return null
+  }
+}
+
 export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
@@ -35,10 +76,12 @@ export default function App() {
   const [view, setView] = useState('login') // setup|settings|login|signup|forgot|booking|orders|account|adminChat|feedback
   const [customer, setCustomer] = useState(() => getStoredCustomer())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
-  const [notice, setNotice] = useState('')
+  const [bookingPrefill, setBookingPrefill] = useState(() => captureBookingPrefill()) // "Book again" / supplier prefill link
+  const [notice, setNotice] = useState(() =>
+    bookingPrefill ? 'Delivery details received — log in, then just fill in your pickup address.' : '',
+  )
   const [chatLocked, setChatLocked] = useState(false)
   const [hitpayResult, setHitpayResult] = useState(null) // {sgNumber, totalCents} | {error}
-  const [bookingPrefill, setBookingPrefill] = useState(null) // "Book again" from My Orders
 
   const refreshSettings = useCallback(async () => {
     const d = await getSupabaseSettings()
@@ -344,7 +387,10 @@ export default function App() {
           <Booking
             customer={customer}
             prefill={bookingPrefill}
-            onPrefillApplied={() => setBookingPrefill(null)}
+            onPrefillApplied={() => {
+              setBookingPrefill(null)
+              try { sessionStorage.removeItem(PREFILL_KEY) } catch {}
+            }}
             onOrderPlaced={(dest) => {
               if (dest === 'orders') setView('orders')
             }}

@@ -68,6 +68,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [senderPhone, setSenderPhone] = useState('')
   const [recipientName, setRecipientName] = useState('')
   const [recipientPhone, setRecipientPhone] = useState('')
+  const [itemNotes, setItemNotes] = useState('')
   const [vehicle, setVehicle] = useState('car')
   const [speed, setSpeed] = useState('regular')
   const [addons, setAddons] = useState([])
@@ -272,6 +273,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     setDropoff(EMPTY_ADDR())
     setRecipientName('')
     setRecipientPhone('')
+    setItemNotes('')
     setVehicle('car')
     setSpeed('regular')
     setAddons([])
@@ -303,6 +305,13 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     if (prefill.speed && SPEED_MULTIPLIERS[prefill.speed] !== undefined) {
       setSpeed(prefill.speed)
     }
+    // Supplier prefill link: recipient + item/payment note auto-written.
+    if (prefill.senderName) setSenderName(prefill.senderName)
+    if (prefill.recipientName) setRecipientName(prefill.recipientName)
+    if (prefill.recipientPhone) setRecipientPhone(prefill.recipientPhone)
+    if (prefill.item || prefill.notes) {
+      setItemNotes([prefill.item, prefill.notes].filter(Boolean).join(' — '))
+    }
     onPrefillApplied?.()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill])
@@ -332,7 +341,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       scheduleType,
       scheduledAt:
         scheduleType === 'later' && scheduledAt ? new Date(scheduledAt).toISOString() : '',
-      itemType: 'Parcel',
+      itemType: itemNotes.trim().slice(0, 500) || 'Parcel',
       speed,
       customerToken: getToken(),
     }
@@ -589,6 +598,20 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
                 </div>
               </div>
             </div>
+          </div>
+
+          {/* Item / driver note — auto-filled from a supplier order link */}
+          <div className="mt-4">
+            <label className="block text-xs font-semibold text-gray-500 mb-1">
+              Item / note for driver
+            </label>
+            <textarea
+              value={itemNotes}
+              onChange={(e) => setItemNotes(e.target.value)}
+              placeholder="e.g. 10 bottles liquor — collect cash / check ID 18+"
+              rows={2}
+              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand-500"
+            />
           </div>
 
           {/* Schedule */}
