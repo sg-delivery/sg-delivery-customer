@@ -410,7 +410,14 @@ function validateBookingFields(body) {
   if (!body.pickup.address || !body.dropoff.address) err('Please enter a pickup and a drop-off address.');
   const stops = Array.isArray(body.stops) ? body.stops : [];
   if (stops.length > 3) err('You can add at most 3 stops.');
-  if (!['Cash', 'Card', 'Wallet'].includes(body.paymentMethod)) err('Please choose Cash, Card or Wallet.');
+  if (!['Cash', 'Card', 'Wallet', 'Supplier'].includes(body.paymentMethod)) err('Please choose Cash, Card or Wallet.');
+  // Pay by Supplier is only valid from a PayLater Book-delivery link
+  // carrying the one-time order token (minted by PayLater for a
+  // confirmed supplier order). No token, no Supplier payment.
+  if (body.paymentMethod === 'Supplier' &&
+      (!body.paylaterOrderId || !body.paylaterToken || String(body.paylaterToken).length < 20)) {
+    err('Pay by Supplier is only available from the PayLater Book delivery button.');
+  }
   if (body.scheduleType && !['now', 'later'].includes(body.scheduleType)) err('Please choose Pick-up now or Schedule for later.');
   if (body.scheduleType === 'later' && !body.scheduledAt) err('Please choose a scheduled pickup time.');
   return stops;
@@ -446,8 +453,38 @@ async function createOrder(body) {
       last4: number.slice(-4),
     };
   }
+  if (body.paymentMethod === 'Supplier') {
+    payment = { gateway: 'PayLater', reference: String(body.paylaterOrderId).slice(0, 80), status: 'supplier_payout', brand: null, last4: null };
+  }
   const row = buildOrderRow({ customer, fields: body, quote, payment });
   const { order, rank } = await insertOrderAndRank(row);
+  let supplierDeduct = null;
+  if (body.paymentMethod === 'Supplier') {
+    // Report the ACTUAL fare (server quote, not client-sent) to PayLater
+    // so it auto-deducts from the supplier payout. Idempotent there by
+    // SG order id. A failure never cancels the booking — supplier can
+    // still record the fare manually in PayLater.
+    try {
+      const base = (process.env.PAYLATER_URL || 'https://paylater-sg.onrender.com').replace(/\/$/, '');
+      const r = await fetch(base + '/api/liquor-orders/delivery-fare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: body.paylaterOrderId,
+          token: body.paylaterToken,
+          deliveryFare: Math.round(quote.totalCents) / 100,
+          sgOrderId: order.id,
+          sgNumber: sgNumber(rank),
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      supplierDeduct = r.ok
+        ? { recorded: true, duplicate: Boolean(j.duplicate), deliveryFare: j.deliveryFare, supplierPayout: j.supplierPayout }
+        : { recorded: false, error: j.error || ('PayLater returned ' + r.status) };
+    } catch (e) {
+      supplierDeduct = { recorded: false, error: e.message };
+    }
+  }
   return {
     orderId: order.id,
     sgId: rank,
@@ -457,6 +494,7 @@ async function createOrder(body) {
     totalCents: quote.totalCents,
     distanceKm: quote.distanceKm,
     status: 'searching',
+    supplierDeduct,
   };
 }
 
