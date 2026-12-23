@@ -169,12 +169,10 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
   }, [hasActive, load])
 
   const cancel = async (order) => {
-    const numericId = Number((order.sgNumber || '').replace('SG-', ''))
-    if (!Number.isFinite(numericId)) return
     if (!window.confirm(`Cancel order ${order.sgNumber}?`)) return
     setCancelling(order.sgNumber)
     try {
-      await cancelOrder(numericId)
+      await cancelOrder(getToken(), order)
       setNotice(`Order ${order.sgNumber} cancelled.`)
       await load(true).catch(() => {})
     } catch (err) {
@@ -501,11 +499,7 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
             </div>
 
             {expandedChat === o.sgNumber && (
-              <OrderChat
-                sgNumber={o.sgNumber}
-                status={o.status}
-                onClose={() => setExpandedChat(null)}
-              />
+              <OrderChat order={o} onClose={() => setExpandedChat(null)} />
             )}
           </article>
           )
@@ -626,8 +620,12 @@ function TrackingView({ order: o, onClose, onRefresh }) {
   )
 }
 
-function OrderChat({ sgNumber, status, onClose }) {
-  const numericId = Number((sgNumber || '').replace('SG-', ''))
+function OrderChat({ order, onClose }) {
+  const { sgNumber, status } = order
+  // Stable reference fields (the order object itself is replaced on
+  // every poll, so depend on these, not on the object identity).
+  const orderId = order.id
+  const sgId = order.sgId ?? null
   const [messages, setMessages] = useState([])
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
@@ -637,7 +635,7 @@ function OrderChat({ sgNumber, status, onClose }) {
 
   const load = useCallback(async () => {
     try {
-      const data = await listMessages(numericId)
+      const data = await listMessages(getToken(), { id: orderId, sgId, sgNumber })
       const raw = Array.isArray(data.messages) ? data.messages : Array.isArray(data) ? data : []
       setMessages(raw.map(normMessage).filter(Boolean))
     } catch (err) {
@@ -645,7 +643,7 @@ function OrderChat({ sgNumber, status, onClose }) {
     } finally {
       setLoading(false)
     }
-  }, [numericId])
+  }, [orderId, sgId, sgNumber])
 
   useEffect(() => {
     load()
@@ -663,7 +661,7 @@ function OrderChat({ sgNumber, status, onClose }) {
     setSending(true)
     setError('')
     try {
-      await sendMessage(numericId, 'customer', body.trim())
+      await sendMessage(getToken(), { id: orderId, sgId, sgNumber }, body.trim())
       setBody('')
       await load()
     } catch (err) {

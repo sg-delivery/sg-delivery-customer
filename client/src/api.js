@@ -93,6 +93,7 @@ export function normOrder(o) {
   return {
     raw: o,
     id: o.id,
+    sgId: o.sgId ?? o.sg_id ?? null,
     sgNumber: normSgNumber(o),
     status,
     createdAt: o.created_at ?? o.createdAt ?? '',
@@ -212,16 +213,32 @@ export function normNearbyDriver(d) {
     vehicle: d.vehicle ?? null,
   }
 }
-export const cancelOrder = (id) => apiCall('cancelOrder', { id })
+// Full order reference for the server: exact database id + SG rank +
+// display number together, so the server never has to guess whether a
+// bare number is an id or a rank (mirrors the driver app, 2026-12-23).
+export function orderRef(orderOrId) {
+  if (orderOrId && typeof orderOrId === 'object') {
+    return {
+      id: orderOrId.id ?? null,
+      sgId: orderOrId.sgId ?? null,
+      sgNumber: orderOrId.sgNumber || null,
+    }
+  }
+  return { id: orderOrId ?? null, sgId: null, sgNumber: null }
+}
+
+export const cancelOrder = (token, order) =>
+  apiCall('cancelOrder', { token, ...orderRef(order) })
 export const listSavedAddresses = (token) => apiCall('listSavedAddresses', { token })
 export const saveSavedAddress = (token, address) =>
   apiCall('saveSavedAddress', { token, ...address })
 export const deleteSavedAddress = (token, id) => apiCall('deleteSavedAddress', { token, id })
 export const submitCustomerFeedback = (token, { rating, message, orderId }) =>
   apiCall('submitCustomerFeedback', { token, rating, message, orderId })
-export const listMessages = (orderId) => apiCall('listMessages', { orderId })
-export const sendMessage = (orderId, sender, body) =>
-  apiCall('sendMessage', { orderId, sender, body })
+export const listMessages = (token, order) =>
+  apiCall('listMessages', { token, orderId: orderRef(order).id, ...orderRef(order) })
+export const sendMessage = (token, order, body) =>
+  apiCall('sendMessage', { token, orderId: orderRef(order).id, ...orderRef(order), sender: 'customer', body })
 export const getCustomerAdminChat = (token) => apiCall('getCustomerAdminChat', { token })
 export const sendCustomerAdminMessage = (token, body) =>
   apiCall('sendCustomerAdminMessage', { token, body })
