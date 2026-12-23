@@ -69,6 +69,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [recipientName, setRecipientName] = useState('')
   const [recipientPhone, setRecipientPhone] = useState('')
   const [itemNotes, setItemNotes] = useState('')
+  const [itemCategory, setItemCategory] = useState('non_food')
   const [vehicle, setVehicle] = useState('car')
   const [speed, setSpeed] = useState('regular')
   const [addons, setAddons] = useState([])
@@ -363,6 +364,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       scheduledAt:
         scheduleType === 'later' && scheduledAt ? new Date(scheduledAt).toISOString() : '',
       itemType: itemNotes.trim().slice(0, 500) || 'Parcel',
+      itemCategory,
       itemLengthCm: itemLengthCm.trim(),
       itemWidthCm: itemWidthCm.trim(),
       itemHeightCm: itemHeightCm.trim(),
@@ -639,6 +641,18 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
             </div>
           </div>
 
+          {/* Food / Non-Food category — driver filter (2026-12-23) */}
+          <div>
+            <div className="text-sm font-bold mb-1.5">Item category</div>
+            <div className="grid grid-cols-2 gap-2">
+              {[['non_food', '📦 Non-Food'], ['food', '🍔 Food']].map(([v, label]) => (
+                <button key={v} type="button" onClick={() => setItemCategory(v)}
+                  className={`rounded-xl border-2 py-2.5 text-sm font-bold ${itemCategory === v ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-gray-200 bg-white text-gray-600'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           {/* Item / driver note — auto-filled from a supplier order link */}
           <div className="mt-4">
             <label className="block text-xs font-semibold text-gray-500 mb-1">
