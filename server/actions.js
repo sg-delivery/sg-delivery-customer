@@ -279,6 +279,8 @@ function buildOrderRow({ customer, fields, quote, payment }) {
     distance_km: quote.distanceKm,
     stops: stops.map((s) => ({ address: s.address, lat: s.lat, lng: s.lng, unit: s.unit || null })),
     item_description: fields.itemType || 'Parcel',
+    // Food / Non-Food (2026-12-23): only the two known values stored.
+    ...(fields.itemCategory === 'food' || fields.itemCategory === 'non_food' ? { item_category: fields.itemCategory } : {}),
     // Omit blank optional columns so bookings still work before the
     // size/weight/window SQL has been run.
     ...Object.fromEntries(Object.entries(parcel).filter(([, v]) => v !== null)),
@@ -299,6 +301,15 @@ async function insertOrderAndRank(row) {
     inserted = await sb.post('delivery_orders', row);
   } catch (e) {
     const msg = String(e && e.message || e);
+    // Category column not added yet: retry once without it so the
+    // booking still goes through (category starts saving after SQL).
+    if (/item_category|PGRST204|schema cache/i.test(msg) && 'item_category' in row) {
+      const { item_category, ...rest } = row;
+      inserted = await sb.post('delivery_orders', rest);
+      const created2 = inserted && inserted[0] ? inserted[0] : await getOrderByUuid(row.id);
+      const rankMap2 = await orderIdRank();
+      return { order: created2, rank: rankMap2.get(created2.id) };
+    }
     if (/item_(length|width|height|weight)|pickup_window|delivery_window|PGRST204|schema cache/i.test(msg) &&
         Object.keys(row).some((k) => /item_(length|width|height|weight)|_window_/.test(k))) {
       err('Size, weight and time-window saving is not set up yet. Please run the delivery size/weight SQL, or clear those optional fields and book again.', 503);
