@@ -177,12 +177,59 @@ async function shapeOrder(row, rank, driverLoc) {
     distanceKm: row.distance_km,
     estimatedTime: row.estimated_time,
     scheduledAt: row.scheduled_at,
+    itemLengthCm: row.item_length_cm ?? null,
+    itemWidthCm: row.item_width_cm ?? null,
+    itemHeightCm: row.item_height_cm ?? null,
+    itemWeightKg: row.item_weight_kg ?? null,
+    pickupWindowStart: row.pickup_window_start ?? null,
+    pickupWindowEnd: row.pickup_window_end ?? null,
+    deliveryWindowStart: row.delivery_window_start ?? null,
+    deliveryWindowEnd: row.delivery_window_end ?? null,
     acceptedAt: row.accepted_at,
     pickedUpAt: row.picked_up_at,
     deliveredAt: row.delivered_at,
     cancelledBy: row.cancelled_by,
     cancelReason: row.cancel_reason,
     createdAt: row.created_at,
+  };
+}
+
+
+// Optional parcel size / weight / time windows (2026-12-23). Blank = null;
+// old clients and old orders are unaffected. Values are validated here on
+// the server, never trusted from the client.
+function optionalMeasure(value, label, max) {
+  if (value === undefined || value === null || String(value).trim() === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0 || n > max) err(`Please enter a valid ${label} (more than 0, up to ${max}).`);
+  return Math.round(n * 100) / 100;
+}
+function optionalWindow(startValue, endValue, label) {
+  const hasStart = !(startValue === undefined || startValue === null || String(startValue).trim() === '');
+  const hasEnd = !(endValue === undefined || endValue === null || String(endValue).trim() === '');
+  if (!hasStart && !hasEnd) return { start: null, end: null };
+  if (!hasStart || !hasEnd) err(`Please choose both ${label} window start and end, or leave both blank.`);
+  const start = new Date(startValue); const end = new Date(endValue);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) err(`Please choose a valid ${label} time window.`);
+  if (end <= start) err(`The ${label} window end must be after its start.`);
+  if (end.getTime() - start.getTime() > 7 * 24 * 60 * 60 * 1000) err(`The ${label} window cannot be longer than 7 days.`);
+  return { start: start.toISOString(), end: end.toISOString() };
+}
+function parcelDetails(fields) {
+  const pickupWindow = optionalWindow(fields.pickupWindowStart, fields.pickupWindowEnd, 'pickup');
+  const deliveryWindow = optionalWindow(fields.deliveryWindowStart, fields.deliveryWindowEnd, 'delivery');
+  if (pickupWindow.start && deliveryWindow.end && new Date(deliveryWindow.end) < new Date(pickupWindow.start)) {
+    err('The delivery window cannot end before the pickup window starts.');
+  }
+  return {
+    item_length_cm: optionalMeasure(fields.itemLengthCm, 'item length in cm', 1000),
+    item_width_cm: optionalMeasure(fields.itemWidthCm, 'item width in cm', 1000),
+    item_height_cm: optionalMeasure(fields.itemHeightCm, 'item height in cm', 1000),
+    item_weight_kg: optionalMeasure(fields.itemWeightKg, 'item weight in kg', 10000),
+    pickup_window_start: pickupWindow.start,
+    pickup_window_end: pickupWindow.end,
+    delivery_window_start: deliveryWindow.start,
+    delivery_window_end: deliveryWindow.end,
   };
 }
 
@@ -200,7 +247,8 @@ function buildOrderRow({ customer, fields, quote, payment }) {
   const dLU = (fields.dropoffLevel !== undefined || fields.dropoffUnit !== undefined)
     ? splitLevelUnit({ level: fields.dropoffLevel, unit: fields.dropoffUnit })
     : splitLevelUnit(dropoff);
-  const scheduledAt = fields.scheduleType === 'later' && fields.scheduledAt ? fields.scheduledAt : null;
+  const parcel = parcelDetails(fields);
+  const scheduledAt = fields.scheduleType === 'later' && fields.scheduledAt ? fields.scheduledAt : parcel.pickup_window_start;
   return {
     customer_id: customer.id,
     customer_name: customer.name,
@@ -231,6 +279,9 @@ function buildOrderRow({ customer, fields, quote, payment }) {
     distance_km: quote.distanceKm,
     stops: stops.map((s) => ({ address: s.address, lat: s.lat, lng: s.lng, unit: s.unit || null })),
     item_description: fields.itemType || 'Parcel',
+    // Omit blank optional columns so bookings still work before the
+    // size/weight/window SQL has been run.
+    ...Object.fromEntries(Object.entries(parcel).filter(([, v]) => v !== null)),
     scheduled_at: scheduledAt,
     pickup_at: scheduledAt,
     payment_gateway: payment.gateway || null,
@@ -243,7 +294,17 @@ function buildOrderRow({ customer, fields, quote, payment }) {
 }
 
 async function insertOrderAndRank(row) {
-  const inserted = await sb.post('delivery_orders', row);
+  let inserted;
+  try {
+    inserted = await sb.post('delivery_orders', row);
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    if (/item_(length|width|height|weight)|pickup_window|delivery_window|PGRST204|schema cache/i.test(msg) &&
+        Object.keys(row).some((k) => /item_(length|width|height|weight)|_window_/.test(k))) {
+      err('Size, weight and time-window saving is not set up yet. Please run the delivery size/weight SQL, or clear those optional fields and book again.', 503);
+    }
+    throw e;
+  }
   const created = inserted && inserted[0] ? inserted[0] : await getOrderByUuid(row.id);
   const rankMap = await orderIdRank();
   const rank = rankMap.get(created.id);
@@ -420,6 +481,7 @@ function validateBookingFields(body) {
   }
   if (body.scheduleType && !['now', 'later'].includes(body.scheduleType)) err('Please choose Pick-up now or Schedule for later.');
   if (body.scheduleType === 'later' && !body.scheduledAt) err('Please choose a scheduled pickup time.');
+  parcelDetails(body); // optional size/weight/windows: validate if given
   return stops;
 }
 
