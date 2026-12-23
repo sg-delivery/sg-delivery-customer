@@ -8,6 +8,7 @@ const fare = require('./fare');
 const search = require('./search');
 const hitpay = require('./hitpay');
 const ai = require('./ai');
+const { createPasswordReset } = require('./password-reset');
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -170,7 +171,7 @@ async function photoUrl(row, urlCol, pathCol, proofCol, ...extraCols) {
   return value ? sb.signedPhotoUrl(value) : null;
 }
 
-async function shapeOrder(row, rank, driverLoc) {
+async function shapeOrder(row, rank, driverLoc, trackingRoute = null) {
   const [pickupPhotoUrl, dropoffPhotoUrl] = await Promise.all([
     photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
     photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo', 'delivery_photo_path'),
@@ -227,6 +228,7 @@ async function shapeOrder(row, rank, driverLoc) {
     // The client shows this as "Driver location updated … ago" and dims
     // the map pin once it is stale; null when no location is on file.
     driverLocUpdatedAt: driverLoc && driverLoc.updated_at ? String(driverLoc.updated_at) : null,
+    trackingRoute,
     pickupPhotoUrl,
     dropoffPhotoUrl,
     distanceKm: row.distance_km,
@@ -420,17 +422,61 @@ async function registerCustomer(body) {
   return { customer: auth.publicCustomer(row), token };
 }
 
-async function resetCustomerPassword(body) {
-  requireFields(body, ['loginId', 'newPassword']);
-  if (String(body.newPassword).length < 6) err('Your new password must be at least 6 characters.');
-  const row = await auth.findCustomerByLoginId(body.loginId);
-  if (!row) err('No account was found for that phone number or email.');
-  await sb.patch('delivery_customers', {
-    password_hash: auth.hashPassword(row.phone, body.newPassword),
-  }, { id: `eq.${row.id}` });
-  // Log straight in with the new password, like the live app.
-  const { token } = await auth.createSession(row.id);
-  return { customer: auth.publicCustomer(row), token };
+
+// --- Secure email password reset (2026-12-23) ---
+// Direct reset (login id + new password, no proof) is DISABLED: anyone
+// who knew a phone/email could take over the account. Reset now needs
+// the single-use link emailed to the account's registered email.
+const passwordReset = createPasswordReset({
+  db: {
+    select: (t, q) => sb.get(t, q),
+    insert: (t, row) => sb.post(t, row),
+    update: (t, row, q) => sb.patch(t, row, q),
+    remove: (t, q) => sb.del(t, q),
+  },
+  appName: 'SG Delivery',
+  defaultAppUrl: 'https://sg-delivery-customer.onrender.com',
+  roles: {
+    customer: {
+      table: 'delivery_customers',
+      label: 'customer',
+      // Separate exact-match queries (never an `or` filter built from
+      // user input, which commas/parentheses could bend).
+      find: async (db, loginId) => {
+        const phone = auth.normalizePhone(loginId);
+        const email = auth.normalizeEmail(loginId);
+        if (phone) {
+          const byPhone = await db.select('delivery_customers', { select: 'id,phone,email', phone: `eq.${phone}`, limit: '1' });
+          if (byPhone && byPhone[0]) return byPhone[0];
+        }
+        if (email.includes('@')) {
+          const byEmail = await db.select('delivery_customers', { select: 'id,phone,email', email: `eq.${email}`, limit: '1' });
+          if (byEmail && byEmail[0]) return byEmail[0];
+        }
+        return null;
+      },
+      getById: async (db, id) => {
+        const rows = await db.select('delivery_customers', { select: 'id,phone,email', id: `eq.${id}`, limit: '1' });
+        return rows && rows[0] ? rows[0] : null;
+      },
+      email: (row) => row.email,
+      passwordHash: (row, password) => auth.hashPassword(row.phone, password),
+    },
+  },
+});
+
+async function requestPasswordReset(body, ctx) {
+  return passwordReset.request({ role: 'customer', loginId: body.loginId, ip: ctx && ctx.ip });
+}
+
+async function completePasswordReset(body) {
+  return passwordReset.complete({ token: body.token, newPassword: body.newPassword, expectedRole: 'customer' });
+}
+
+async function resetCustomerPassword() {
+  // Disabled 2026-12-23 — see requestPasswordReset above. Old app
+  // versions calling this get a plain refusal, never a reset.
+  err('Password reset now works by email link. Please update the app, tap Forgot password, and use the link sent to your registered email.', 410);
 }
 
 async function logoutCustomer(body) {
@@ -775,6 +821,32 @@ function driverLocationUuid(driverId) {
   return `00000000-0000-0000-0000-${String(driverId).padStart(12, '0')}`;
 }
 
+
+// Live tracking route: driver -> next target (pickup before pickup,
+// drop-off after). OneMap road route/ETA server-side (cached in
+// search.js); estimate fallback is labelled. No route when the driver
+// position is missing or over 5 minutes old — an ETA from a stale pin
+// would mislead.
+function trackingTargetFor(row) {
+  if (row.status === 'accepted' || row.status === 'at_pickup') {
+    return { kind: 'pickup', lat: Number(row.pickup_lat), lng: Number(row.pickup_lng) };
+  }
+  if (row.status === 'picked_up') {
+    return { kind: 'dropoff', lat: Number(row.dropoff_lat), lng: Number(row.dropoff_lng) };
+  }
+  return null;
+}
+async function trackingRouteFor(row, driverLoc) {
+  const target = trackingTargetFor(row);
+  if (!target || !driverLoc) return null;
+  const updated = new Date(driverLoc.updated_at).getTime();
+  if (!Number.isFinite(updated) || Date.now() - updated > 5 * 60 * 1000) return null;
+  const route = await search.oneMapDriveRoute(
+    { lat: Number(driverLoc.lat), lng: Number(driverLoc.lng) }, target,
+  );
+  return route ? { ...route, targetKind: target.kind } : null;
+}
+
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
@@ -814,7 +886,7 @@ async function listCustomerOrders(body) {
       }
     }
   }
-  return { orders: await Promise.all((rows || []).map((r) => shapeOrder(r, rankMap.get(r.id), locByPhone[r.driver_phone] || null))) };
+  return { orders: await Promise.all((rows || []).map(async (r) => { const loc = locByPhone[r.driver_phone] || null; return shapeOrder(r, rankMap.get(r.id), loc, await trackingRouteFor(r, loc)); })) };
 }
 
 // ============================ Drivers near you ============================
@@ -1186,6 +1258,8 @@ const ACTIONS = {
   loginCustomer,
   registerCustomer,
   resetCustomerPassword,
+  requestPasswordReset,
+  completePasswordReset,
   logoutCustomer,
   deleteCustomerAccount,
   getSupabaseSettings,
@@ -1219,4 +1293,4 @@ const ACTIONS = {
 module.exports = { ACTIONS };
 
 // Test-only exports (pure helpers, no I/O): freshness + vehicle labels.
-module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS };
+module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, trackingTargetFor };
