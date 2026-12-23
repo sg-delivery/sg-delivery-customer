@@ -76,6 +76,14 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [supplierPay, setSupplierPay] = useState(null) // {orderId, token} Pay by Supplier
   const [scheduleType, setScheduleType] = useState('now')
   const [scheduledAt, setScheduledAt] = useState('')
+  const [itemLengthCm, setItemLengthCm] = useState('')
+  const [itemWidthCm, setItemWidthCm] = useState('')
+  const [itemHeightCm, setItemHeightCm] = useState('')
+  const [itemWeightKg, setItemWeightKg] = useState('')
+  const [pickupWindowStart, setPickupWindowStart] = useState('')
+  const [pickupWindowEnd, setPickupWindowEnd] = useState('')
+  const [deliveryWindowStart, setDeliveryWindowStart] = useState('')
+  const [deliveryWindowEnd, setDeliveryWindowEnd] = useState('')
   const [cardNumber, setCardNumber] = useState('')
   const [cardExpiry, setCardExpiry] = useState('')
   const [cardName, setCardName] = useState('')
@@ -355,6 +363,14 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       scheduledAt:
         scheduleType === 'later' && scheduledAt ? new Date(scheduledAt).toISOString() : '',
       itemType: itemNotes.trim().slice(0, 500) || 'Parcel',
+      itemLengthCm: itemLengthCm.trim(),
+      itemWidthCm: itemWidthCm.trim(),
+      itemHeightCm: itemHeightCm.trim(),
+      itemWeightKg: itemWeightKg.trim(),
+      pickupWindowStart: pickupWindowStart ? new Date(pickupWindowStart).toISOString() : '',
+      pickupWindowEnd: pickupWindowEnd ? new Date(pickupWindowEnd).toISOString() : '',
+      deliveryWindowStart: deliveryWindowStart ? new Date(deliveryWindowStart).toISOString() : '',
+      deliveryWindowEnd: deliveryWindowEnd ? new Date(deliveryWindowEnd).toISOString() : '',
       speed,
       customerToken: getToken(),
     }
@@ -380,6 +396,16 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       return setError('Choose a pick-up date and time for a scheduled booking.')
     if (scheduleType === 'later' && new Date(scheduledAt) <= new Date())
       return setError('The scheduled pick-up time must be in the future.')
+    for (const [value, label, max] of [[itemLengthCm,'length',1000],[itemWidthCm,'width',1000],[itemHeightCm,'height',1000],[itemWeightKg,'weight',10000]]) {
+      if (value.trim() && (!Number.isFinite(Number(value)) || Number(value) <= 0 || Number(value) > max))
+        return setError(`Enter a valid item ${label}, or leave it blank.`)
+    }
+    for (const [start,end,label] of [[pickupWindowStart,pickupWindowEnd,'pickup'],[deliveryWindowStart,deliveryWindowEnd,'delivery']]) {
+      if (Boolean(start) !== Boolean(end)) return setError(`Choose both ${label} window times, or leave both blank.`)
+      if (start && new Date(end) <= new Date(start)) return setError(`The ${label} window end must be after its start.`)
+    }
+    if (pickupWindowStart && deliveryWindowEnd && new Date(deliveryWindowEnd) < new Date(pickupWindowStart))
+      return setError('The delivery window cannot end before the pickup window starts.')
     let card = null
     if (payment === 'Card' && !hitpayConnected) {
       const digits = cardNumber.replace(/\D/g, '')
@@ -625,6 +651,37 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
               rows={2}
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-brand-500"
             />
+          </div>
+
+
+          {/* Optional parcel size / weight / time windows */}
+          <div className="mt-4 rounded-xl border border-gray-200 p-3">
+            <div className="text-sm font-bold">Item size, weight & time window <span className="font-normal text-gray-500">(optional)</span></div>
+            <div className="mt-2 grid grid-cols-4 gap-2">
+              {[['Length cm',itemLengthCm,setItemLengthCm],['Width cm',itemWidthCm,setItemWidthCm],['Height cm',itemHeightCm,setItemHeightCm],['Weight kg',itemWeightKg,setItemWeightKg]].map(([label,value,setter]) => (
+                <div key={label}>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">{label}</label>
+                  <input type="number" min="0" step="0.01" inputMode="decimal" value={value} onChange={(e)=>setter(e.target.value)} placeholder="—" className="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-brand-500" />
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">Pickup window</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input aria-label="Pickup window start" type="datetime-local" value={pickupWindowStart} onChange={(e)=>setPickupWindowStart(e.target.value)} className="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-brand-500" />
+                  <input aria-label="Pickup window end" type="datetime-local" value={pickupWindowEnd} onChange={(e)=>setPickupWindowEnd(e.target.value)} className="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-brand-500" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-500 mb-1">Delivery window</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <input aria-label="Delivery window start" type="datetime-local" value={deliveryWindowStart} onChange={(e)=>setDeliveryWindowStart(e.target.value)} className="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-brand-500" />
+                  <input aria-label="Delivery window end" type="datetime-local" value={deliveryWindowEnd} onChange={(e)=>setDeliveryWindowEnd(e.target.value)} className="w-full rounded-lg border border-gray-300 px-2 py-2 text-sm outline-none focus:border-brand-500" />
+                </div>
+              </div>
+            </div>
+            <p className="mt-1 text-xs text-gray-500">Leave blank if not sure. Driver will see what you enter.</p>
           </div>
 
           {/* Schedule */}
