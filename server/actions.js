@@ -55,23 +55,78 @@ function sgNumber(n) {
   return `SG-${String(n).padStart(5, '0')}`;
 }
 
-async function resolveSgId(numericId) {
-  const n = parseInt(numericId, 10);
-  if (!Number.isFinite(n) || n < 1) err('That order number is not valid.');
+// Parse an SG display number ("SG-00027", "sg-27", 27, "27") to its
+// creation rank, or null when it is not one.
+function parseSgRank(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const m = String(value).trim().match(/^(?:SG-)?0*(\d+)$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+// Resolve any order reference the client may send to {uuid, rank}.
+// Mirrors the driver server (2026-12-23 Accept fix): the old resolver
+// treated every input as a plain creation rank, so a real database id
+// picked the wrong order whenever identity ids have gaps. The client
+// now sends id + sgId + sgNumber together (see api.js orderRef), and
+// this resolver accepts every shape, in order:
+//   1. exact database id — number, numeric string or uuid string,
+//      compared as text so bigint-as-string and uuid ids both match;
+//   2. SG display number / sgId — the creation rank (SG-00027 -> 27th
+//      order), which is what the customer sees on the card;
+//   3. legacy plain number treated as rank (old clients).
+// Exact id wins over rank.
+async function resolveOrderRef(ref) {
+  const body = ref && typeof ref === 'object' ? ref : { id: ref };
+  const rawId = body.id ?? body.orderId ?? body.order_id;
   const rows = await sb.get('delivery_orders', {
     select: 'id',
     order: 'created_at.asc,id.asc',
     limit: '10000',
   });
-  const row = (rows || [])[n - 1];
-  if (!row) err('That order could not be found.');
-  return { uuid: row.id, rank: n };
+  const list = rows || [];
+  if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
+    const rawText = String(rawId).trim();
+    const exactIdx = list.findIndex(
+      (r) => String(r.id) === rawText
+        || (/^\d+$/.test(rawText) && Number(r.id) === Number(rawText)),
+    );
+    if (exactIdx >= 0) return { uuid: list[exactIdx].id, rank: exactIdx + 1 };
+  }
+  const rank = parseSgRank(body.sgNumber ?? body.sg_number)
+    ?? parseSgRank(body.sgId ?? body.sg_id)
+    ?? (typeof rawId === 'string' && /^SG-/i.test(rawId.trim()) ? parseSgRank(rawId) : null);
+  if (rank !== null) {
+    const row = list[rank - 1];
+    if (!row) err('That order could not be found.');
+    return { uuid: row.id, rank };
+  }
+  const legacyRank = parseSgRank(rawId);
+  if (legacyRank !== null && list[legacyRank - 1]) {
+    return { uuid: list[legacyRank - 1].id, rank: legacyRank };
+  }
+  err('That order number is not valid.');
 }
 
 async function getOrderByUuid(uuid) {
   const rows = await sb.get('delivery_orders', { select: '*', id: `eq.${uuid}`, limit: '1' });
   if (!rows || !rows.length) err('That order could not be found.');
   return rows[0];
+}
+
+// Resolve the order in the request body AND prove it belongs to the
+// signed-in customer. Cancel / order-chat used to need no session at
+// all — anyone who knew an order's rank could cancel it, read its
+// chat or post into it. Every customer order action goes through here.
+async function requireOwnOrder(body) {
+  const { customer } = await requireCustomer(body);
+  const { uuid, rank } = await resolveOrderRef(body);
+  const order = await getOrderByUuid(uuid);
+  if (String(order.customer_id) !== String(customer.id)) {
+    err('That order could not be found on your account.', 403);
+  }
+  return { customer, order, uuid, rank };
 }
 
 // Split a unit like "#09-453", "#453", "Level 09" or "09-453" (or separate
@@ -846,8 +901,7 @@ async function listNearbyDrivers(body) {
 }
 
 async function cancelOrder(body) {
-  const { uuid, rank } = await resolveSgId(body.id);
-  const order = await getOrderByUuid(uuid);
+  const { order, uuid, rank } = await requireOwnOrder(body);
   if (order.status === 'picked_up' || order.status === 'delivered') {
     err('This order can no longer be cancelled — the driver has already picked it up or delivered it.');
   }
@@ -963,7 +1017,7 @@ async function submitCustomerFeedback(body) {
 }
 
 async function listMessages(body) {
-  const { uuid, rank } = await resolveSgId(body.orderId);
+  const { uuid, rank } = await requireOwnOrder(body);
   const rows = await sb.get('delivery_order_messages', {
     select: 'id,sender_role,body,created_at',
     order_id: `eq.${uuid}`,
@@ -977,15 +1031,13 @@ async function listMessages(body) {
 }
 
 async function sendMessage(body) {
-  const { uuid, rank } = await resolveSgId(body.orderId);
-  if (!['customer', 'driver'].includes(body.sender)) err('Sender must be "customer" or "driver".');
+  const { order, uuid, rank } = await requireOwnOrder(body);
   if (!body.body || !String(body.body).trim()) err('Please write a message first.');
   if (String(body.body).length > 500) err('Messages are limited to 500 characters.');
-  const order = await getOrderByUuid(uuid);
   if (order.status === 'cancelled') err('This order was cancelled, so no more messages can be sent on it.');
   const inserted = await sb.post('delivery_order_messages', {
     order_id: uuid,
-    sender_role: body.sender,
+    sender_role: 'customer',
     body: String(body.body).slice(0, 500),
   });
   const msg = inserted && inserted[0] ? inserted[0] : null;
