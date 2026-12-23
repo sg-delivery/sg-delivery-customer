@@ -1,83 +1,105 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
+import { normRoute, validCoord } from './tracking'
 
-// Leaflet route map (OpenStreetMap tiles) with numbered pins.
-// Points: [{lat, lng, label, kind: 'pickup'|'stop'|'dropoff'}]
-// driverPos: {lat, lng} | null — live driver position while in progress.
-// driverStale: true when the driver position is older than 2 minutes —
-// the dot renders dimmed/grey and the popup says when it was last seen.
-// driverUpdatedLabel: short freshness label, e.g. 'just now' / '3 min ago'.
-// nextTarget: {lat, lng} | null — where the driver is heading next
-// (pickup while accepted/arrived, drop-off once picked up); a dashed line
-// connects the driver dot to it.
+// In-app live map. OneMap (Singapore Land Authority) basemap first, with
+// OneMap attribution + link; if OneMap tiles fail repeatedly the layer
+// swaps to OpenStreetMap so the map never sits blank. No API key/secret
+// in the client — tiles are public, routing/ETA come from our server.
 //
-// No-jump rule: the parent rebuilds the points array on every render, so
-// its identity changes constantly. We compare the stop set BY VALUE and
-// only fitBounds when it actually changes (first mount / stops change).
-// Driver updates only move the marker; if the driver leaves the visible
-// area we pan to them WITHOUT resetting the user's zoom.
+// points: [{lat,lng,label,kind:'pickup'|'stop'|'dropoff'|'job'}]
+// driverPos: {lat,lng}|null, driverStale/driverUpdatedLabel for freshness.
+// route: server route {geometry,distanceKm,etaMinutes,source} | null —
+// road geometry when OneMap answered, dashed estimate line otherwise.
+// nextTarget: fallback dashed line target when no route geometry.
+//
+// No-jump rule: fit bounds only when the stop set changes (by value);
+// driver polls move the marker and pan only if it leaves the viewport.
 
-const KIND_COLORS = {
-  pickup: '#16a34a',
-  stop: '#f97316',
-  dropoff: '#dc2626',
+const ONEMAP_TILES = 'https://www.onemap.gov.sg/maps/tiles/Original/{z}/{x}/{y}.png'
+const ONEMAP_ATTRIBUTION =
+  '<a href="https://www.onemap.gov.sg/" target="_blank" rel="noreferrer">OneMap</a> &copy; Singapore Land Authority'
+const OSM_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors'
+
+const KIND = {
+  pickup: { color: '#16a34a', letter: 'P' },
+  stop: { color: '#f97316', letter: 'S' },
+  dropoff: { color: '#dc2626', letter: 'D' },
+  job: { color: '#d97706', letter: '•' },
 }
 
-function pinIcon(number, kind) {
-  const color = KIND_COLORS[kind] || '#f97316'
+function esc(s) {
+  return String(s || '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]))
+}
+
+function pinIcon(point, index) {
+  const k = KIND[point.kind] || KIND.stop
+  const label = point.pinLabel || (point.kind === 'stop' || point.kind === 'job' ? String(index + 1) : k.letter)
   return L.divIcon({
     className: '',
-    html: `<div style="width:28px;height:28px;border-radius:50%;background:${color};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${number}</div>`,
+    html: `<div style="min-width:28px;height:28px;padding:0 4px;border-radius:999px;background:${k.color};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4)">${esc(label)}</div>`,
     iconSize: [28, 28],
     iconAnchor: [14, 14],
   })
 }
 
 function driverIcon(stale) {
-  if (stale) {
-    return L.divIcon({
-      className: '',
-      html: `<div style="width:20px;height:20px;border-radius:50%;background:#6b7280;border:3px solid #fff;box-shadow:0 0 0 4px rgba(107,114,128,.3),0 1px 4px rgba(0,0,0,.4);opacity:.75"></div>`,
-      iconSize: [20, 20],
-      iconAnchor: [10, 10],
-    })
-  }
+  const bg = stale ? '#6b7280' : '#2563eb'
   return L.divIcon({
     className: '',
-    html: `<div style="width:20px;height:20px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 4px rgba(37,99,235,.3),0 1px 4px rgba(0,0,0,.4)"></div>`,
-    iconSize: [20, 20],
-    iconAnchor: [10, 10],
+    html: `<div style="width:34px;height:34px;border-radius:50%;background:${bg};color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;border:3px solid #fff;box-shadow:0 0 0 5px ${bg}44,0 1px 5px rgba(0,0,0,.45);${stale ? 'opacity:.75' : ''}">🚚</div>`,
+    iconSize: [34, 34],
+    iconAnchor: [17, 17],
   })
 }
 
-export default function RouteMap({ points = [], driverPos = null, driverStale = false, driverUpdatedLabel = null, nextTarget = null, height = 220 }) {
+export default function RouteMap({
+  points = [],
+  driverPos = null,
+  driverStale = false,
+  driverUpdatedLabel = null,
+  driverLabel = 'Driver',
+  nextTarget = null,
+  route = null,
+  height = 220,
+}) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
-  // Value key of the last stop set we fitted bounds to. Null = never fitted.
   const fittedKeyRef = useRef(null)
+  const boundsRef = useRef([])
+  const [tileSource, setTileSource] = useState('onemap')
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
-    const map = L.map(containerRef.current, {
-      zoomControl: true,
-      attributionControl: true,
-      scrollWheelZoom: true,
+    const map = L.map(containerRef.current, { zoomControl: true, attributionControl: true })
+    let errors = 0
+    let fellBack = false
+    const oneMap = L.tileLayer(ONEMAP_TILES, { maxZoom: 19, attribution: ONEMAP_ATTRIBUTION })
+    oneMap.on('tileerror', () => {
+      errors += 1
+      if (!fellBack && errors >= 4) {
+        fellBack = true
+        map.removeLayer(oneMap)
+        L.tileLayer(OSM_TILES, { maxZoom: 19, attribution: OSM_ATTRIBUTION }).addTo(map)
+        setTileSource('osm')
+      }
     })
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map)
-    map.setView([1.3521, 103.8198], 11) // Singapore
+    oneMap.addTo(map)
+    map.setView([1.3521, 103.8198], 11)
     mapRef.current = map
     layerRef.current = L.layerGroup().addTo(map)
-    // The map can mount inside a hidden tab; re-check size once laid out.
     const t = setTimeout(() => map.invalidateSize(), 150)
     return () => {
       clearTimeout(t)
       map.remove()
       mapRef.current = null
       layerRef.current = null
+      fittedKeyRef.current = null
     }
   }, [])
 
@@ -86,63 +108,101 @@ export default function RouteMap({ points = [], driverPos = null, driverStale = 
     const layer = layerRef.current
     if (!map || !layer) return
     layer.clearLayers()
-    const valid = points.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng))
-    if (valid.length === 0) {
-      map.setView([1.3521, 103.8198], 11)
-      fittedKeyRef.current = null
-      return
+    const valid = (points || []).filter(validCoord)
+    const driver = validCoord(driverPos) ? { lat: Number(driverPos.lat), lng: Number(driverPos.lng) } : null
+    const target = validCoord(nextTarget) ? { lat: Number(nextTarget.lat), lng: Number(nextTarget.lng) } : null
+    const norm = normRoute(route)
+    const routeLatLngs = norm ? norm.geometry.map((p) => [p.lat, p.lng]) : []
+
+    // Faint order line pickup -> stops -> drop-off under everything.
+    if (valid.length > 1) {
+      L.polyline(valid.map((p) => [Number(p.lat), Number(p.lng)]), {
+        color: '#f97316', weight: 3, opacity: 0.45,
+      }).addTo(layer)
     }
-    const latlngs = valid.map((p) => [p.lat, p.lng])
+    // Road route (solid) or estimate (dashed) from the server.
+    if (routeLatLngs.length > 1) {
+      L.polyline(routeLatLngs, {
+        color: '#2563eb', weight: 5, opacity: 0.9,
+        dashArray: norm.source === 'estimate' ? '7 7' : null,
+      }).addTo(layer)
+    } else if (driver && target) {
+      L.polyline([[driver.lat, driver.lng], [target.lat, target.lng]], {
+        color: '#2563eb', weight: 3, opacity: 0.8, dashArray: '6 6',
+      }).addTo(layer)
+    }
+
     valid.forEach((p, i) => {
-      L.marker([p.lat, p.lng], { icon: pinIcon(i + 1, p.kind || 'stop') })
-        .bindPopup(p.label || `Stop ${i + 1}`)
+      L.marker([Number(p.lat), Number(p.lng)], { icon: pinIcon(p, i) })
+        .bindPopup(esc(p.label || `Stop ${i + 1}`))
         .addTo(layer)
     })
-    if (latlngs.length > 1) {
-      L.polyline(latlngs, { color: '#f97316', weight: 4, opacity: 0.85 }).addTo(layer)
-    }
-    const hasDriver = driverPos && Number.isFinite(driverPos.lat) && Number.isFinite(driverPos.lng)
-    if (hasDriver) {
-      L.marker([driverPos.lat, driverPos.lng], { icon: driverIcon(driverStale) })
-        .bindPopup(
+    if (driver) {
+      L.marker([driver.lat, driver.lng], { icon: driverIcon(driverStale), zIndexOffset: 1000 })
+        .bindPopup(esc(
           driverStale && driverUpdatedLabel
-            ? `Your driver — last seen ${driverUpdatedLabel}`
-            : 'Your driver',
-        )
+            ? `${driverLabel} — last seen ${driverUpdatedLabel}`
+            : driverLabel,
+        ))
         .addTo(layer)
-      // Dashed line from the driver dot to where they are heading next.
-      if (nextTarget && Number.isFinite(nextTarget.lat) && Number.isFinite(nextTarget.lng)) {
-        L.polyline(
-          [
-            [driverPos.lat, driverPos.lng],
-            [nextTarget.lat, nextTarget.lng],
-          ],
-          { color: '#2563eb', weight: 3, opacity: 0.8, dashArray: '6 6' },
-        ).addTo(layer)
-      }
     }
-    // Fit bounds only when the stop set actually changed (by value) —
-    // never on driver updates, or every poll yanks zoom/centre back.
-    const pointsKey = JSON.stringify(valid.map((p) => [p.lat, p.lng, p.kind || 'stop']))
+
+    const bounds = [
+      ...valid.map((p) => [Number(p.lat), Number(p.lng)]),
+      ...(driver ? [[driver.lat, driver.lng]] : []),
+      ...routeLatLngs,
+    ]
+    boundsRef.current = bounds
+    const pointsKey = JSON.stringify(valid.map((p) => [p.lat, p.lng, p.kind || '']))
     if (pointsKey !== fittedKeyRef.current) {
-      const bounds = latlngs.slice()
-      if (hasDriver) bounds.push([driverPos.lat, driverPos.lng])
-      map.fitBounds(L.latLngBounds(bounds), { padding: [24, 24] })
       fittedKeyRef.current = pointsKey
+      if (bounds.length === 1) map.setView(bounds[0], 15)
+      else if (bounds.length > 1) map.fitBounds(L.latLngBounds(bounds), { padding: [28, 28] })
+      else map.setView([1.3521, 103.8198], 11)
       return
     }
-    // Stop set unchanged: just keep the driver in view. Pan (no zoom
-    // change) only if they have left the visible area.
-    if (hasDriver && !map.getBounds().contains([driverPos.lat, driverPos.lng])) {
-      map.panTo([driverPos.lat, driverPos.lng], { animate: true })
+    if (driver && !map.getBounds().contains([driver.lat, driver.lng])) {
+      map.panTo([driver.lat, driver.lng], { animate: true })
     }
-  }, [points, driverPos, driverStale, driverUpdatedLabel, nextTarget])
+  }, [points, driverPos, driverStale, driverUpdatedLabel, driverLabel, nextTarget, route])
+
+  const recenter = () => {
+    const map = mapRef.current
+    const bounds = boundsRef.current
+    if (!map || !bounds.length) return
+    if (bounds.length === 1) map.setView(bounds[0], 15)
+    else map.fitBounds(L.latLngBounds(bounds), { padding: [28, 28] })
+  }
 
   return (
-    <div
-      ref={containerRef}
-      style={{ height, width: '100%', borderRadius: 12, overflow: 'hidden' }}
-      className="border border-gray-200 bg-gray-100"
-    />
+    <div className="relative" style={{ height, width: '100%' }}>
+      <div
+        ref={containerRef}
+        style={{ height: '100%', width: '100%', borderRadius: 12, overflow: 'hidden' }}
+        className="border border-gray-200 bg-gray-100"
+      />
+      <div className="absolute left-2 top-2 z-[500] flex gap-1 text-[10px] font-bold">
+        <span className="rounded-full bg-white/90 px-2 py-0.5 text-green-700 shadow">P Pickup</span>
+        <span className="rounded-full bg-white/90 px-2 py-0.5 text-red-700 shadow">D Drop-off</span>
+        <span className="rounded-full bg-white/90 px-2 py-0.5 text-blue-700 shadow">🚚 Driver</span>
+      </div>
+      <button
+        type="button"
+        onClick={recenter}
+        className="absolute right-2 top-2 z-[500] rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-gray-800 shadow"
+      >
+        ◎ Recenter
+      </button>
+      {tileSource === 'onemap' && (
+        <a
+          href="https://www.onemap.gov.sg/"
+          target="_blank"
+          rel="noreferrer"
+          className="absolute bottom-2 left-2 z-[500] rounded bg-white/90 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800 shadow"
+        >
+          OneMap
+        </a>
+      )}
+    </div>
   )
 }

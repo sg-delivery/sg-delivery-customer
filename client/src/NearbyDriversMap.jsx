@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import L from 'leaflet'
 
-// "Drivers near you" map (OpenStreetMap tiles) for the booking screen.
+// "Drivers near you" map (OneMap tiles) for the booking screen.
 // drivers: [{id, lat, lng, vehicle}] — positions + vehicle type only,
 // no names, phones or plates.
 // pickup: {lat, lng} | null — the customer's pickup point, when typed.
@@ -48,9 +48,9 @@ export default function NearbyDriversMap({ drivers = [], pickup = null, height =
       attributionControl: true,
       scrollWheelZoom: true,
     })
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    L.tileLayer('https://www.onemap.gov.sg/maps/tiles/Original/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      attribution: '<a href="https://www.onemap.gov.sg/" target="_blank" rel="noreferrer">OneMap</a> &copy; Singapore Land Authority',
     }).addTo(map)
     map.setView([1.3521, 103.8198], 11) // Singapore
     mapRef.current = map

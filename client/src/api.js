@@ -125,6 +125,7 @@ export function normOrder(o) {
     driverLat: lat,
     driverLng: lng,
     driverLocUpdatedAt: o.driver_loc_updated_at ?? o.driverLocUpdatedAt ?? null,
+    trackingRoute: o.trackingRoute ?? o.tracking_route ?? null,
     // ERP pass-through. The columns may not exist in the live database yet
     // (SQL not run) — the server then omits them and we default to [] / 0,
     // so the app never breaks and shows nothing extra until charges exist.
@@ -184,8 +185,10 @@ export const getPaymentGatewayStatus = () => apiCall('getPaymentGatewayStatus', 
 export const loginCustomer = (loginId, password) => apiCall('loginCustomer', { loginId, password })
 export const registerCustomer = (name, phone, email, password) =>
   apiCall('registerCustomer', { name, phone, email, password })
-export const resetCustomerPassword = (loginId, newPassword) =>
-  apiCall('resetCustomerPassword', { loginId, newPassword })
+export const requestPasswordReset = (loginId) =>
+  apiCall('requestPasswordReset', { loginId })
+export const completePasswordReset = (token, newPassword) =>
+  apiCall('completePasswordReset', { token, newPassword })
 export const logoutCustomer = (token) => apiCall('logoutCustomer', { token })
 export const deleteCustomerAccount = (token, password) =>
   apiCall('deleteCustomerAccount', { token, password })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import RouteMap from './RouteMap'
+import { etaLine } from './tracking'
 import {
   cancelOrder,
   getToken,
@@ -317,6 +318,9 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                   {trackingLine && (
                     <div className="mt-1 font-semibold text-orange-700">{trackingLine}</div>
                   )}
+                  {etaLine(o.trackingRoute, o.trackingRoute?.targetKind) && (
+                    <div className="mt-0.5 font-bold text-blue-700">{etaLine(o.trackingRoute, o.trackingRoute?.targetKind)}</div>
+                  )}
                   {isActive && hasDriverPos && freshnessLine && (
                     <div className="text-xs text-gray-500 mt-1">{freshnessLine}</div>
                   )}
@@ -351,6 +355,8 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                     driverStale={driverStale}
                     driverUpdatedLabel={driverLabel}
                     nextTarget={nextTargetFor(o)}
+                    route={o.trackingRoute}
+                    driverLabel="Your driver"
                     height={180}
                   />
                 </div>
@@ -554,6 +560,9 @@ function TrackingView({ order: o, onClose, onRefresh }) {
               {o.sgNumber} · {statusLabel(o.status)}
             </div>
             {trackingLine && <div className="text-sm font-semibold text-orange-700">{trackingLine}</div>}
+            {etaLine(o.trackingRoute, o.trackingRoute?.targetKind) && (
+              <div className="text-sm font-bold text-blue-700">{etaLine(o.trackingRoute, o.trackingRoute?.targetKind)}</div>
+            )}
           </div>
         </div>
 
@@ -586,6 +595,8 @@ function TrackingView({ order: o, onClose, onRefresh }) {
               driverStale={driverStale}
               driverUpdatedLabel={driverLabel}
               nextTarget={nextTargetFor(o)}
+              route={o.trackingRoute}
+              driverLabel="Your driver"
               height={420}
             />
           </div>
