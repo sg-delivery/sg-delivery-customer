@@ -185,10 +185,8 @@ export const getPaymentGatewayStatus = () => apiCall('getPaymentGatewayStatus', 
 export const loginCustomer = (loginId, password) => apiCall('loginCustomer', { loginId, password })
 export const registerCustomer = (name, phone, email, password) =>
   apiCall('registerCustomer', { name, phone, email, password })
-export const requestPasswordReset = (loginId) =>
-  apiCall('requestPasswordReset', { loginId })
-export const completePasswordReset = (token, newPassword) =>
-  apiCall('completePasswordReset', { token, newPassword })
+export const resetCustomerPassword = (loginId, newPassword) =>
+  apiCall('resetCustomerPassword', { loginId, newPassword })
 export const logoutCustomer = (token) => apiCall('logoutCustomer', { token })
 export const deleteCustomerAccount = (token, password) =>
   apiCall('deleteCustomerAccount', { token, password })
