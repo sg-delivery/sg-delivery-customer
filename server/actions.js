@@ -8,7 +8,6 @@ const fare = require('./fare');
 const search = require('./search');
 const hitpay = require('./hitpay');
 const ai = require('./ai');
-const { createPasswordReset } = require('./password-reset');
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -422,61 +421,17 @@ async function registerCustomer(body) {
   return { customer: auth.publicCustomer(row), token };
 }
 
-
-// --- Secure email password reset (2026-12-23) ---
-// Direct reset (login id + new password, no proof) is DISABLED: anyone
-// who knew a phone/email could take over the account. Reset now needs
-// the single-use link emailed to the account's registered email.
-const passwordReset = createPasswordReset({
-  db: {
-    select: (t, q) => sb.get(t, q),
-    insert: (t, row) => sb.post(t, row),
-    update: (t, row, q) => sb.patch(t, row, q),
-    remove: (t, q) => sb.del(t, q),
-  },
-  appName: 'SG Delivery',
-  defaultAppUrl: 'https://sg-delivery-customer.onrender.com',
-  roles: {
-    customer: {
-      table: 'delivery_customers',
-      label: 'customer',
-      // Separate exact-match queries (never an `or` filter built from
-      // user input, which commas/parentheses could bend).
-      find: async (db, loginId) => {
-        const phone = auth.normalizePhone(loginId);
-        const email = auth.normalizeEmail(loginId);
-        if (phone) {
-          const byPhone = await db.select('delivery_customers', { select: 'id,phone,email', phone: `eq.${phone}`, limit: '1' });
-          if (byPhone && byPhone[0]) return byPhone[0];
-        }
-        if (email.includes('@')) {
-          const byEmail = await db.select('delivery_customers', { select: 'id,phone,email', email: `eq.${email}`, limit: '1' });
-          if (byEmail && byEmail[0]) return byEmail[0];
-        }
-        return null;
-      },
-      getById: async (db, id) => {
-        const rows = await db.select('delivery_customers', { select: 'id,phone,email', id: `eq.${id}`, limit: '1' });
-        return rows && rows[0] ? rows[0] : null;
-      },
-      email: (row) => row.email,
-      passwordHash: (row, password) => auth.hashPassword(row.phone, password),
-    },
-  },
-});
-
-async function requestPasswordReset(body, ctx) {
-  return passwordReset.request({ role: 'customer', loginId: body.loginId, ip: ctx && ctx.ip });
-}
-
-async function completePasswordReset(body) {
-  return passwordReset.complete({ token: body.token, newPassword: body.newPassword, expectedRole: 'customer' });
-}
-
-async function resetCustomerPassword() {
-  // Disabled 2026-12-23 — see requestPasswordReset above. Old app
-  // versions calling this get a plain refusal, never a reset.
-  err('Password reset now works by email link. Please update the app, tap Forgot password, and use the link sent to your registered email.', 410);
+async function resetCustomerPassword(body) {
+  requireFields(body, ['loginId', 'newPassword']);
+  if (String(body.newPassword).length < 6) err('Your new password must be at least 6 characters.');
+  const row = await auth.findCustomerByLoginId(body.loginId);
+  if (!row) err('No account was found for that phone number or email.');
+  await sb.patch('delivery_customers', {
+    password_hash: auth.hashPassword(row.phone, body.newPassword),
+  }, { id: `eq.${row.id}` });
+  // Log straight in with the new password, like the live app.
+  const { token } = await auth.createSession(row.id);
+  return { customer: auth.publicCustomer(row), token };
 }
 
 async function logoutCustomer(body) {
@@ -1258,8 +1213,6 @@ const ACTIONS = {
   loginCustomer,
   registerCustomer,
   resetCustomerPassword,
-  requestPasswordReset,
-  completePasswordReset,
   logoutCustomer,
   deleteCustomerAccount,
   getSupabaseSettings,
