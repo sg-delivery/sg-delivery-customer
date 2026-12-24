@@ -863,6 +863,7 @@ function isFreshLocation(updatedAt, nowMs) {
 // or a raw label ('Car', 'MPV') — normalise both to a short label.
 // Unknown values return null and the vehicle field is omitted.
 const NEARBY_VEHICLE_LABELS = {
+  ebike: 'E-bike',
   courier: 'Courier',
   car: 'Car',
   mpv: 'MPV',

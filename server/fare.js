@@ -1,6 +1,7 @@
 // Fare model, SPEC §6 — recomputed server-side, never trust a client total.
 // All money in integer cents; display as S$ with 2 decimals.
 const VEHICLES = {
+  ebike:       { label: 'E-bike',       baseCents: 800,  perKmCents: 40 },
   courier:     { label: 'Courier',      baseCents: 800,  perKmCents: 55 },
   car:         { label: 'Car',          baseCents: 1300, perKmCents: 85 },
   mpv:         { label: 'MPV',          baseCents: 1800, perKmCents: 100 },
@@ -26,6 +27,7 @@ function normalizeVehicle(v) {
     lorry_14_ft: 'lorry_14ft', lorry14: 'lorry_14ft',
     lorry_24_ft: 'lorry_24ft', lorry24: 'lorry_24ft',
     bike: 'bike_towing', car_towing_: 'car_towing',
+    e_bike: 'ebike', electric_bike: 'ebike', pab: 'ebike',
   };
   const k = aliases[key] || key;
   return VEHICLES[k] ? k : 'car';
@@ -34,7 +36,7 @@ function normalizeVehicle(v) {
 // Client catalogue keys (used for the stored `vehicle` column and for
 // display lookup in the client): van17, van24, lorry10, lorry14, lorry24.
 const CLIENT_KEYS = {
-  courier: 'courier', car: 'car', mpv: 'mpv',
+  ebike: 'ebike', courier: 'courier', car: 'car', mpv: 'mpv',
   van_1_7m: 'van17', van_2_4m: 'van24',
   lorry_10ft: 'lorry10', lorry_14ft: 'lorry14', lorry_24ft: 'lorry24',
   bike_towing: 'bike_towing', car_towing: 'car_towing',
