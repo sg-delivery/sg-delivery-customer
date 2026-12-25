@@ -57,8 +57,14 @@ export function normQuote(d) {
   if (!d) return null
   return {
     fareCents: d.fareCents ?? d.fare_cents ?? 0,
+    discountCents: d.discountCents ?? 0,
+    discountedFareCents: d.discountedFareCents ?? d.fareCents ?? d.fare_cents ?? 0,
+    promoCode: d.promoCode ?? '',
+    promoMessage: d.promoMessage ?? '',
+    promoValid: Boolean(d.promoValid),
     cardFeeCents: d.cardFeeCents ?? d.card_fee_cents ?? 0,
     totalCents: d.totalCents ?? d.total_cents ?? 0,
+    totalCashCents: d.totalCashCents ?? d.discountedFareCents ?? d.fareCents ?? 0,
     distanceKm: d.distanceKm ?? d.distance_km ?? 0,
   }
 }
@@ -85,7 +91,7 @@ export function normOrder(o) {
     const isCard = o.payment_method === 'Card' || o.paymentMethod === 'Card'
     cardFeeCents =
       isCard && price !== null && price !== undefined
-        ? Math.max(0, Math.round(price * 100) - fareCents)
+        ? Math.max(0, Math.round(price * 100) - (fareCents - (o.discountCents ?? 0)))
         : 0
   }
   const lat = o.driver_lat ?? o.driverLat ?? o.driver?.lat ?? null
@@ -111,6 +117,10 @@ export function normOrder(o) {
     vehicle: o.vehicle ?? '',
     speed: o.delivery_speed ?? o.speed ?? 'regular',
     fareCents,
+    discountCents: o.discountCents ?? 0,
+    discountedFareCents: o.discountedFareCents ?? fareCents - (o.discountCents ?? 0),
+    promoCode: o.promoCode ?? '',
+    collectCents: o.collectCents ?? null,
     price,
     cardFeeCents,
     paymentMethod: o.payment_method ?? o.paymentMethod ?? '',

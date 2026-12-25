@@ -74,6 +74,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
   const [speed, setSpeed] = useState('regular')
   const [addons, setAddons] = useState([])
   const [payment, setPayment] = useState('Cash')
+  const [promoCode, setPromoCode] = useState('')
   const [supplierPay, setSupplierPay] = useState(null) // {orderId, token} Pay by Supplier
   const [scheduleType, setScheduleType] = useState('now')
   const [scheduledAt, setScheduledAt] = useState('')
@@ -202,6 +203,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
           vehicle,
           addons,
           speed,
+          promoCode: promoCode.trim(),
         }
         const data = await getQuote(body)
         if (alive) setQuote(normQuote(data))
@@ -218,7 +220,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       alive = false
       clearTimeout(t)
     }
-  }, [routeReady, pickup, dropoff, stops, vehicle, addons, speed, resolveCoords])
+  }, [routeReady, pickup, dropoff, stops, vehicle, addons, speed, promoCode, resolveCoords])
 
   // Speed-picker live prices, derived from the quoted fare for the selected
   // speed (SPEC §6 multipliers; the server recomputes the real fare on book).
@@ -228,7 +230,8 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     const regularFare = Math.round(quote.fareCents / selectedMult)
     const out = {}
     for (const [k, mult] of Object.entries(SPEED_MULTIPLIERS)) {
-      out[k] = k === 'regular' ? regularFare : roundTo10(regularFare * mult)
+      const full = k === 'regular' ? regularFare : roundTo10(regularFare * mult)
+      out[k] = quote.discountCents > 0 ? full - Math.round(full * 0.15) : full
     }
     return out
   }, [quote, speed])
@@ -238,13 +241,13 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     // Authoritative when the quote was fetched for a card order; otherwise
     // derive from the fare: round(2.8% x fare) + S$0.50.
     if (quote.cardFeeCents) return quote.cardFeeCents
-    return Math.round(quote.fareCents * 0.028) + 50
+    return Math.round((quote.discountedFareCents ?? quote.fareCents) * 0.028) + 50
   }, [payment, quote])
 
   const totalCents = useMemo(() => {
     if (!quote) return 0
-    if (payment === 'Card' && quote.cardFeeCents) return quote.totalCents
-    return quote.fareCents + cardFeeCents
+    if (payment === 'Card') return quote.totalCents
+    return quote.totalCashCents ?? quote.discountedFareCents ?? quote.fareCents
   }, [quote, payment, cardFeeCents])
 
   const mapPoints = useMemo(() => {
@@ -357,6 +360,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
       recipientName: recipientName.trim(),
       recipientPhone: recipientPhone.trim(),
       paymentMethod: payment,
+      promoCode: promoCode.trim(),
       ...(payment === 'Supplier' && supplierPay
         ? { paylaterOrderId: supplierPay.orderId, paylaterToken: supplierPay.token }
         : {}),
@@ -408,6 +412,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
     }
     if (pickupWindowStart && deliveryWindowEnd && new Date(deliveryWindowEnd) < new Date(pickupWindowStart))
       return setError('The delivery window cannot end before the pickup window starts.')
+    if (promoCode.trim() && quote?.promoMessage) return setError(quote.promoMessage + ' Remove the code to book without discount.')
     let card = null
     if (payment === 'Card' && !hitpayConnected) {
       const digits = cardNumber.replace(/\D/g, '')
@@ -911,6 +916,12 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
             </div>
           )}
 
+          <div className="mt-4">
+            <label className="block text-xs font-semibold text-gray-500 mb-1">Promotion code</label>
+            <input type="text" value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} placeholder="NEWYEAR15" autoCapitalize="characters" className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm uppercase outline-none focus:border-brand-500" />
+            {quote?.promoMessage && <div className="mt-1 text-xs font-semibold text-red-600">{quote.promoMessage}</div>}
+            {quote?.discountCents > 0 && <div className="mt-1 text-xs font-semibold text-green-700">NEWYEAR15 applied: 15% off delivery fare.</div>}
+          </div>
           {/* Fare breakdown */}
           <div className="mt-4 space-y-1 text-sm">
             {quoteLoading && <div className="text-gray-500">Calculating fare…</div>}
@@ -921,6 +932,12 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
                   <span className="text-gray-500">Delivery fare</span>
                   <span className="font-semibold">{fmtCents(quote.fareCents)}</span>
                 </div>
+                {quote.discountCents > 0 && (
+                  <div className="flex justify-between text-green-700">
+                    <span>NEWYEAR15 (-15%)</span>
+                    <span className="font-semibold">-{fmtCents(quote.discountCents)}</span>
+                  </div>
+                )}
                 {payment === 'Card' && (
                   <div className="flex justify-between">
                     <span className="text-gray-500">Card payment fee (2.8% + $0.50)</span>
