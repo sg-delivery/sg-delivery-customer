@@ -178,7 +178,9 @@ async function shapeOrder(row, rank, driverLoc, trackingRoute = null) {
   const priceCents = row.price != null ? Math.round(Number(row.price) * 100) : null;
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
-  const cardFeeCents = isCard && priceCents != null && fareCents != null ? Math.max(0, priceCents - fareCents) : 0;
+  const discountCents = fare.parsePromoMarker ? fare.parsePromoMarker(row.vehicle_type) : 0;
+  const discountedFareCents = fareCents != null ? fareCents - discountCents : priceCents;
+  const cardFeeCents = isCard && priceCents != null && discountedFareCents != null ? Math.max(0, priceCents - discountedFareCents) : 0;
   return {
     id: row.id,
     sgId: rank,
@@ -198,6 +200,11 @@ async function shapeOrder(row, rank, driverLoc, trackingRoute = null) {
     vehicle: row.vehicle,
     deliverySpeed: row.delivery_speed || 'regular',
     fareCents,
+    originalFareCents: fareCents,
+    discountCents,
+    discountedFareCents,
+    promoCode: discountCents > 0 ? 'NEWYEAR15' : '',
+    collectCents: isCard ? 0 : discountedFareCents,
     cardFeeCents,
     totalCents: priceCents,
     price: row.price,
@@ -326,7 +333,7 @@ function buildOrderRow({ customer, fields, quote, payment }) {
     receiver_name: fields.recipientName,
     receiver_phone: auth.normalizePhone(fields.recipientPhone),
     vehicle: quote.vehicle,
-    vehicle_type: null,
+    vehicle_type: quote.discountCents > 0 ? `promo15:${quote.discountCents}` : null,
     status: 'searching',
     payment_method: fields.paymentMethod,
     price: Number((quote.totalCents / 100).toFixed(2)),
@@ -530,6 +537,7 @@ async function getQuote(body) {
     addons: body.addons || [],
     speed: body.speed || 'regular',
     paymentMethod: 'Card',
+    promoCode: body.promoCode || '',
   });
 }
 
@@ -563,7 +571,9 @@ async function createOrder(body) {
     addons: body.addons || [],
     speed: body.speed || 'regular',
     paymentMethod: body.paymentMethod,
+    promoCode: body.promoCode || '',
   });
+  if (quote.promoRequested && !quote.promoValid) err(quote.promoMessage);
   let payment = { gateway: null, reference: null, status: null, brand: null, last4: null };
   if (body.paymentMethod === 'Card') {
     if (hitpayConnected()) {
@@ -619,6 +629,9 @@ async function createOrder(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     fareCents: quote.fareCents,
+    discountCents: quote.discountCents,
+    discountedFareCents: quote.discountedFareCents,
+    promoCode: quote.promoCode,
     cardFeeCents: quote.cardFeeCents,
     totalCents: quote.totalCents,
     distanceKm: quote.distanceKm,
@@ -675,7 +688,9 @@ async function startHitPayPayment(body) {
     addons: body.addons || [],
     speed: body.speed || 'regular',
     paymentMethod: 'Card',
+    promoCode: body.promoCode || '',
   });
+  if (quote.promoRequested && !quote.promoValid) err(quote.promoMessage);
   const reference = hitpay.newReference();
   let req;
   try {
@@ -696,6 +711,9 @@ async function startHitPayPayment(body) {
     customerId: customer.id,
     amountCents: quote.totalCents,
     fareCents: quote.fareCents,
+    discountCents: quote.discountCents,
+    discountedFareCents: quote.discountedFareCents,
+    promoCode: quote.promoCode,
     cardFeeCents: quote.cardFeeCents,
     reference,
     createdAt: new Date().toISOString(),
@@ -745,7 +763,18 @@ async function completeHitPayPayment(body) {
     addons: pending.booking.addons || [],
     speed: pending.booking.speed || 'regular',
     paymentMethod: 'Card',
+    promoCode: pending.promoCode || '',
   });
+  // Paid amount snapshot wins at promo boundary (start before midnight,
+  // complete after): row must match what HitPay actually charged.
+  if (pending.discountCents != null) {
+    quote.discountCents = pending.discountCents;
+    quote.discountedFareCents = pending.discountedFareCents;
+    quote.promoCode = pending.promoCode || '';
+    quote.cardFeeCents = pending.cardFeeCents;
+    quote.totalCents = pending.amountCents;
+    quote.totalCashCents = pending.discountedFareCents;
+  }
   const row = buildOrderRow({
     customer,
     fields: pending.booking,
@@ -761,6 +790,9 @@ async function completeHitPayPayment(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     fareCents: quote.fareCents,
+    discountCents: quote.discountCents,
+    discountedFareCents: quote.discountedFareCents,
+    promoCode: quote.promoCode,
     cardFeeCents: quote.cardFeeCents,
     totalCents: quote.totalCents,
     status: 'searching',

@@ -64,6 +64,29 @@ const EXTRA_STOP_CENTS = 600;
 const ROAD_FACTOR = 1.3;
 const CARD_FEE_PERCENT = 0.028;
 const CARD_FEE_FLAT_CENTS = 50;
+// NEWYEAR15: 15% off delivery fare, bookings Mon 28 Dec 2026 00:00 SGT
+// through Fri 1 Jan 2027 23:59 SGT. Company pays; fareCents stays FULL
+// fare for driver/subagent split, price/total is discounted collect.
+const PROMO_CODE='NEWYEAR15';
+const PROMO_START_MS=Date.UTC(2026,11,27,16,0,0);
+const PROMO_END_MS=Date.UTC(2027,0,1,16,0,0); // exclusive 2 Jan 00:00 SGT
+function promoInfo(promoCode, now=new Date()){
+  const code=String(promoCode||'').trim().toUpperCase();
+  const t=(now instanceof Date?now:new Date(now)).getTime();
+  const requested=Boolean(code);
+  const valid=requested&&code===PROMO_CODE&&t>=PROMO_START_MS&&t<PROMO_END_MS;
+  let message='';
+  if(requested&&!valid){
+    if(code!==PROMO_CODE) message='Promotion code not valid. No discount applied.';
+    else if(t<PROMO_START_MS) message='NEWYEAR15 starts Mon 28 Dec 2026. No discount applied.';
+    else message='NEWYEAR15 expired on 1 Jan 2027. No discount applied.';
+  }
+  return {code,requested,valid,message};
+}
+function parsePromoMarker(v){
+  const m=/^promo15:(\d+)$/.exec(String(v||''));
+  return m?Number(m[1]):0;
+}
 
 function haversineKm(a, b) {
   const R = 6371;
@@ -107,7 +130,7 @@ const CENTRAL_SG = { lat: 1.3521, lng: 103.8198 };
 // is Card (the figure the client shows for Card), and totalCashCents = fare.
 // The breakdown fields below (base/distance/stops/addons/speed) match the
 // live artifact exactly, so the two quotes can be compared field by field.
-function computeQuote({ pickup, stops = [], dropoff, vehicle, addons = [], speed = 'regular', paymentMethod = 'Cash' }) {
+function computeQuote({ pickup, stops = [], dropoff, vehicle, addons = [], speed = 'regular', paymentMethod = 'Cash', promoCode = '', now = new Date() }) {
   const vKey = normalizeVehicle(vehicle);
   const v = VEHICLES[vKey];
   // Live behaviour: a point without coordinates is replaced by central
@@ -143,13 +166,23 @@ function computeQuote({ pickup, stops = [], dropoff, vehicle, addons = [], speed
   // subtotal (the live app books Regular fares like S$18.19).
   const speedFeeCents = roundTo10Cents(subtotal * (mult - 1));
   const fare = subtotal + speedFeeCents;
+  const promo = promoInfo(promoCode, now);
+  const discountCents = promo.valid ? Math.round(fare * 0.15) : 0;
+  const discountedFareCents = fare - discountCents;
   const isCard = String(paymentMethod || '').toLowerCase() === 'card';
-  const fee = isCard ? cardFeeCents(fare) : 0;
+  const fee = isCard ? cardFeeCents(discountedFareCents) : 0;
   return {
     fareCents: fare,
+    originalFareCents: fare,
+    discountCents,
+    discountedFareCents,
+    promoCode: promo.valid ? PROMO_CODE : '',
+    promoRequested: promo.requested,
+    promoValid: promo.valid,
+    promoMessage: promo.message,
     cardFeeCents: fee,
-    totalCents: fare + fee,
-    totalCashCents: fare,
+    totalCents: discountedFareCents + fee,
+    totalCashCents: discountedFareCents,
     distanceKm,
     baseFeeCents,
     distanceFeeCents,
@@ -177,4 +210,7 @@ module.exports = {
   roundTo10Cents,
   cardFeeCents,
   computeQuote,
+  promoInfo,
+  parsePromoMarker,
+  PROMO_CODE,
 };

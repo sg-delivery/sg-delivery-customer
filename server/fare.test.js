@@ -1,0 +1,11 @@
+const assert=require('assert');const f=require('./fare');
+const base={pickup:{lat:1.35,lng:103.82},dropoff:{lat:1.36,lng:103.83},vehicle:'car'};
+const q=(d,c,p='Cash')=>f.computeQuote({...base,paymentMethod:p,promoCode:c,now:new Date(d)});
+assert.strictEqual(q('2026-12-27T23:59:59+08:00','NEWYEAR15').discountCents,0);
+let a=q('2026-12-28T00:00:00+08:00','NEWYEAR15');assert.strictEqual(a.discountCents,Math.round(a.fareCents*.15));assert.strictEqual(a.totalCents,a.fareCents-a.discountCents);
+a=q('2027-01-01T23:59:59+08:00','newyear15','Card');assert.strictEqual(a.cardFeeCents,Math.round(a.discountedFareCents*.028)+50);assert.strictEqual(a.totalCents,a.discountedFareCents+a.cardFeeCents);
+assert.match(q('2027-01-02T00:00:00+08:00','NEWYEAR15').promoMessage,/expired/);
+assert.match(q('2026-12-30T12:00:00+08:00','BAD').promoMessage,/not valid/);
+assert.strictEqual(q('2026-12-30T12:00:00+08:00','').discountCents,0);
+assert.strictEqual(f.parsePromoMarker('promo15:221'),221);
+console.log('fare promo tests passed');
