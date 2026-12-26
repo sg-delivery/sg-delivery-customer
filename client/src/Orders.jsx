@@ -467,6 +467,7 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                   <div className="text-xs text-gray-500 pt-1">
                     Cancelled{o.cancelledBy ? ` by ${o.cancelledBy}` : ''}
                     {o.cancelReason ? ` — ${o.cancelReason}` : ''}
+                    {o.refundNeeded ? ' · Card refund needed' : ''}
                   </div>
                 )}
               </div>

@@ -150,6 +150,7 @@ export function normOrder(o) {
     scheduledAt: o.scheduled_at ?? o.scheduledAt ?? o.pickup_at ?? '',
     cancelledBy: o.cancelled_by ?? o.cancelledBy ?? '',
     cancelReason: o.cancel_reason ?? o.cancelReason ?? '',
+    refundNeeded: o.refundNeeded ?? o.paymentStatus === 'refund_needed',
     senderName: o.sender_name ?? o.senderName ?? '',
     recipientName: o.recipient_name ?? o.receiver_name ?? o.recipientName ?? '',
     distanceKm: o.distance_km ?? o.distanceKm ?? null,
