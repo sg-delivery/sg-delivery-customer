@@ -5,7 +5,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
-const { ACTIONS } = require('./actions');
+const { ACTIONS, autoCancelAdapter } = require('./actions');
+const autoCancel = require('./auto-cancel');
 const sb = require('./supabase');
 const store = require('./store');
 
@@ -43,6 +44,8 @@ if (fs.existsSync(path.join(DIST, 'index.html'))) {
     'SG Delivery Customer API is running. The client has not been built yet — run <code>npm run build</code> in <code>client/</code> to produce <code>client/dist</code>.'
   ));
 }
+
+autoCancel.startAutoCancelInterval(autoCancelAdapter);
 
 app.listen(PORT, async () => {
   console.log(`[server] listening on port ${PORT}`);

@@ -2,6 +2,7 @@
 // (SPEC §5 items 7 and 12). Every action is POST /api/<camelCaseName> with
 // a JSON body, returning {ok:true, ...} or {ok:false, error:"..."}.
 const sb = require('./supabase');
+const autoCancel = require('./auto-cancel');
 const store = require('./store');
 const auth = require('./auth');
 const fare = require('./fare');
@@ -22,6 +23,17 @@ function requireFields(body, fields) {
     }
   }
 }
+
+
+const autoCancelAdapter = {
+  listSearching: () => sb.get('delivery_orders', {
+    select: 'id,status,created_at,scheduled_at,pickup_at,pickup_window_start,pickup_window_end,driver_phone,driver_name,accepted_at,payment_method,payment_status',
+    status: 'eq.searching', order: 'created_at.asc', limit: '1000',
+  }),
+  cancelIfSearching: (row, patch) => sb.patch('delivery_orders', patch, {
+    id: `eq.${row.id}`, status: 'eq.searching',
+  }),
+};
 
 function tokenFrom(body) {
   return body.token || body.customerToken || '';
@@ -121,6 +133,7 @@ async function getOrderByUuid(uuid) {
 // chat or post into it. Every customer order action goes through here.
 async function requireOwnOrder(body) {
   const { customer } = await requireCustomer(body);
+  await autoCancel.sweepExpiredOrdersSafely(autoCancelAdapter);
   const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
   if (String(order.customer_id) !== String(customer.id)) {
@@ -212,6 +225,7 @@ async function shapeOrder(row, rank, driverLoc, trackingRoute = null) {
     paymentGateway: row.payment_gateway,
     paymentReference: row.payment_reference,
     paymentStatus: row.payment_status,
+    refundNeeded: row.payment_status === 'refund_needed',
     cardBrand: row.card_brand,
     cardLast4: row.card_last4,
     senderName: row.sender_name,
@@ -836,6 +850,7 @@ async function trackingRouteFor(row, driverLoc) {
 
 async function listCustomerOrders(body) {
   const { customer } = await requireCustomer(body);
+  await autoCancel.sweepExpiredOrdersSafely(autoCancelAdapter);
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 50, 1), 100);
   const rows = await sb.get('delivery_orders', {
     select: '*',
@@ -1276,7 +1291,7 @@ const ACTIONS = {
   setAiAdminReplies,
 };
 
-module.exports = { ACTIONS };
+module.exports = { ACTIONS, autoCancelAdapter };
 
 // Test-only exports (pure helpers, no I/O): freshness + vehicle labels.
 module.exports._test = { isFreshLocation, nearbyVehicleLabel, NEARBY_FRESH_MS, trackingTargetFor };
