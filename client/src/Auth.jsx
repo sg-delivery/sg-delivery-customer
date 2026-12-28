@@ -269,21 +269,23 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
 }
 
 // ---------------------------------------------------------------------------
-// Forgot password — current direct flow (NOT an email link).
-// Login id + new password; on success the customer logs in with it.
+// Forgot password — secure email link (2026-12-23). The server always
+// answers with the same generic message; the single-use reset link is
+// emailed to the account's registered email and lands on
+// /reset-password (ResetPasswordScreen below).
 // ---------------------------------------------------------------------------
 
-export function ForgotScreen({ onReset, onGoLogin }) {
+export function ForgotScreen({ onRequestReset, onGoLogin }) {
   const [loginId, setLoginId] = useState('')
-  const [newPassword, setNewPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
 
   const submit = async (e) => {
     e.preventDefault()
     setError('')
-    if (!loginId.trim() || !newPassword) {
-      setError('Enter your phone number or email and a new password.')
+    if (!loginId.trim()) {
+      setError('Enter your phone number or email.')
       return
     }
     const idError = loginIdError(loginId)
@@ -291,13 +293,10 @@ export function ForgotScreen({ onReset, onGoLogin }) {
       setError(idError)
       return
     }
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.')
-      return
-    }
     setBusy(true)
     try {
-      await onReset(normalizeLoginId(loginId), newPassword)
+      await onRequestReset(normalizeLoginId(loginId))
+      setSent(true)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -310,41 +309,128 @@ export function ForgotScreen({ onReset, onGoLogin }) {
       <div className="flex-1 flex flex-col justify-center">
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Reset password</h1>
         <p className="text-sm text-gray-700 mb-6">
-          Enter your phone number or email and choose a new password.
+          Enter your phone number or email. We will email a reset link to the
+          email address on your account.
         </p>
-        <form onSubmit={submit} className="space-y-4">
-          <ErrorBox error={error} />
-          <div>
-            <label className="block text-xs font-semibold text-gray-700 mb-1">
-              Phone number or email
-            </label>
-            <input
-              type="text"
-              value={loginId}
-              onChange={(e) => setLoginId(e.target.value)}
-              placeholder="Phone number or email"
-              autoComplete="username"
-              className={inputCls}
-            />
-            <p className="mt-1 text-xs text-gray-600">
-              Use your 8-digit SG mobile number (with or without +65) or the email on your
-              account.
+        {sent ? (
+          <div className="space-y-4">
+            <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
+              If an account matches, we have emailed a password reset link.
+              Please check your email (including spam). The link expires in
+              30 minutes.
             </p>
+            <button type="button" onClick={onGoLogin} className={secondaryBtn}>
+              Back to log in
+            </button>
           </div>
-          <PasswordField
-            label="New password"
-            value={newPassword}
-            onChange={setNewPassword}
-            placeholder="At least 6 characters"
-            autoComplete="new-password"
-          />
-          <button type="submit" disabled={busy} className={primaryBtn}>
-            {busy ? 'Resetting…' : 'Reset password'}
-          </button>
-          <button type="button" onClick={onGoLogin} className={secondaryBtn}>
-            Back to log in
-          </button>
-        </form>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <ErrorBox error={error} />
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Phone number or email
+              </label>
+              <input
+                type="text"
+                value={loginId}
+                onChange={(e) => setLoginId(e.target.value)}
+                placeholder="Phone number or email"
+                autoComplete="username"
+                className={inputCls}
+              />
+              <p className="mt-1 text-xs text-gray-600">
+                Use your 8-digit SG mobile number (with or without +65) or the email on your
+                account. The reset link is sent to your registered email.
+              </p>
+            </div>
+            <button type="submit" disabled={busy} className={primaryBtn}>
+              {busy ? 'Sending…' : 'Email me a reset link'}
+            </button>
+            <button type="button" onClick={onGoLogin} className={secondaryBtn}>
+              Back to log in
+            </button>
+          </form>
+        )}
+      </div>
+    </AuthShell>
+  )
+}
+
+// Public reset page: opened from the emailed link
+// (/reset-password?token=...). The token is single-use and expires in
+// 30 minutes; after a successful reset every signed-in session for the
+// account is revoked, so the user logs in again with the new password.
+export function ResetPasswordScreen({ token, onCompleteReset, onGoLogin }) {
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [done, setDone] = useState(false)
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (newPassword.length < 6) {
+      setError('New password must be at least 6 characters.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setError('The two passwords do not match.')
+      return
+    }
+    setBusy(true)
+    try {
+      await onCompleteReset(token, newPassword)
+      setDone(true)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthShell>
+      <div className="flex-1 flex flex-col justify-center">
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Choose a new password</h1>
+        <p className="text-sm text-gray-700 mb-6">
+          This link can be used once. After resetting, you will be signed out
+          everywhere and can log in with your new password.
+        </p>
+        {done ? (
+          <div className="space-y-4">
+            <p className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-800">
+              Your password has been reset. Please log in with your new password.
+            </p>
+            <button type="button" onClick={onGoLogin} className={primaryBtn}>
+              Go to log in
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit} className="space-y-4">
+            <ErrorBox error={error} />
+            <PasswordField
+              label="New password"
+              value={newPassword}
+              onChange={setNewPassword}
+              placeholder="At least 6 characters"
+              autoComplete="new-password"
+            />
+            <PasswordField
+              label="Confirm new password"
+              value={confirmPassword}
+              onChange={setConfirmPassword}
+              placeholder="Type it again"
+              autoComplete="new-password"
+            />
+            <button type="submit" disabled={busy} className={primaryBtn}>
+              {busy ? 'Resetting…' : 'Reset password'}
+            </button>
+            <button type="button" onClick={onGoLogin} className={secondaryBtn}>
+              Back to log in
+            </button>
+          </form>
+        )}
       </div>
     </AuthShell>
   )

@@ -10,7 +10,8 @@ import {
   logoutCustomer,
   normSgNumber,
   registerCustomer,
-  resetCustomerPassword,
+  completePasswordReset,
+  requestPasswordReset,
   saveSession,
 } from './api'
 import { fmtCents } from './utils'
@@ -22,6 +23,7 @@ import Feedback from './Feedback'
 import ServiceTiles from './ServiceTiles'
 import {
   ForgotScreen,
+  ResetPasswordScreen,
   LoginScreen,
   SettingsScreen,
   SetupScreen,
@@ -86,6 +88,20 @@ export default function App() {
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
   const [view, setView] = useState('login') // setup|settings|login|signup|forgot|booking|orders|account|adminChat|feedback
+  // Emailed password-reset link (/reset-password?token=...): capture
+  // the token once and strip it from the address bar/history at once.
+  const [resetLink] = useState(() => {
+    try {
+      if (window.location.pathname !== '/reset-password') return null
+      const t = new URLSearchParams(window.location.search).get('token') || ''
+      window.history.replaceState({}, '', '/')
+      return t
+    } catch {
+      return null
+    }
+  })
+  const [showResetPage, setShowResetPage] = useState(() => resetLink !== null)
+  const resetToken = resetLink || ''
   const [customer, setCustomer] = useState(() => getStoredCustomer())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [bookingPrefill, setBookingPrefill] = useState(() => captureBookingPrefill()) // "Book again" / supplier prefill link
@@ -176,12 +192,12 @@ export default function App() {
     enterSignedIn(data)
   }
 
-  const handleReset = async (loginId, newPassword) => {
-    await resetCustomerPassword(loginId, newPassword)
-    // Spec: on success the customer logs in with the new password.
-    const data = await loginCustomer(loginId, newPassword)
-    enterSignedIn(data)
-    setNotice('Password updated — you are now signed in.')
+  const handleRequestReset = async (loginId) => {
+    await requestPasswordReset(loginId)
+  }
+
+  const handleCompleteReset = async (token, newPassword) => {
+    await completePasswordReset(token, newPassword)
   }
 
   const handleLogout = async () => {
@@ -300,6 +316,16 @@ export default function App() {
     )
   }
 
+  if (showResetPage) {
+    return (
+      <ResetPasswordScreen
+        token={resetToken}
+        onCompleteReset={handleCompleteReset}
+        onGoLogin={() => { setShowResetPage(false); setView('login') }}
+      />
+    )
+  }
+
   if (view === 'setup' || (settings && !settings.configured)) {
     return (
       <SetupScreen
@@ -319,7 +345,7 @@ export default function App() {
       return <SignupScreen onSignup={handleSignup} onGoLogin={() => setView('login')} notice={notice} />
     }
     if (view === 'forgot') {
-      return <ForgotScreen onReset={handleReset} onGoLogin={() => setView('login')} />
+      return <ForgotScreen onRequestReset={handleRequestReset} onGoLogin={() => setView('login')} />
     }
     return (
       <LoginScreen
