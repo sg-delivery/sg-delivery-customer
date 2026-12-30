@@ -7,5 +7,15 @@ a=q('2027-01-01T23:59:59+08:00','newyear15','Card');assert.strictEqual(a.cardFee
 assert.match(q('2027-01-02T00:00:00+08:00','NEWYEAR15').promoMessage,/expired/);
 assert.match(q('2026-12-30T12:00:00+08:00','BAD').promoMessage,/not valid/);
 assert.strictEqual(q('2026-12-30T12:00:00+08:00','').discountCents,0);
+assert.strictEqual(q('2026-12-31T23:59:59+08:00','SG15').discountCents,0);
+assert.match(q('2026-12-31T23:59:59+08:00','SG15').promoMessage,/SG15 starts 1 Jan 2027/);
+a=q('2027-01-01T00:00:00+08:00','sg15');assert.strictEqual(a.promoCode,'SG15');assert.strictEqual(a.discountCents,Math.round(a.fareCents*.15));assert.strictEqual(a.totalCents,a.fareCents-a.discountCents);
+a=q('2027-01-31T23:59:59+08:00','SG15','Card');assert.strictEqual(a.promoCode,'SG15');assert.strictEqual(a.cardFeeCents,Math.round(a.discountedFareCents*.028)+50);assert.strictEqual(a.totalCents,a.discountedFareCents+a.cardFeeCents);
+assert.strictEqual(q('2027-02-01T00:00:00+08:00','SG15').discountCents,0);
+assert.match(q('2027-02-01T00:00:00+08:00','SG15').promoMessage,/SG15 expired after 31 Jan 2027/);
 assert.strictEqual(f.parsePromoMarker('promo15:221'),221);
+assert.strictEqual(f.parsePromoMarker('promo15:SG15:221'),221);
+assert.strictEqual(f.parsePromoMarkerCode('promo15:SG15:221'),'SG15');
+assert.strictEqual(f.parsePromoMarkerCode('promo15:221'),'NEWYEAR15');
+assert.strictEqual(f.promoMarker('SG15',221),'promo15:SG15:221');
 console.log('fare promo tests passed');

@@ -64,28 +64,41 @@ const EXTRA_STOP_CENTS = 600;
 const ROAD_FACTOR = 1.3;
 const CARD_FEE_PERCENT = 0.028;
 const CARD_FEE_FLAT_CENTS = 50;
-// NEWYEAR15: 15% off delivery fare, bookings Mon 28 Dec 2026 00:00 SGT
-// through Fri 1 Jan 2027 23:59 SGT. Company pays; fareCents stays FULL
-// fare for driver/subagent split, price/total is discounted collect.
-const PROMO_CODE='NEWYEAR15';
-const PROMO_START_MS=Date.UTC(2026,11,27,16,0,0);
-const PROMO_END_MS=Date.UTC(2027,0,1,16,0,0); // exclusive 2 Jan 00:00 SGT
+// Customer vouchers: 15% off delivery fare. Company pays; fareCents stays
+// FULL fare for driver/subagent split, price/total is discounted collect.
+// NEWYEAR15: Mon 28 Dec 2026 00:00 SGT through Fri 1 Jan 2027 23:59 SGT.
+// SG15: 1 Jan 2027 00:00 SGT through 31 Jan 2027 23:59 SGT.
+const PROMOS={
+  NEWYEAR15:{startMs:Date.UTC(2026,11,27,16,0,0),endMs:Date.UTC(2027,0,1,16,0,0),startLabel:'Mon 28 Dec 2026',endLabel:'1 Jan 2027'},
+  SG15:{startMs:Date.UTC(2026,11,31,16,0,0),endMs:Date.UTC(2027,0,31,16,0,0),startLabel:'1 Jan 2027',endLabel:'31 Jan 2027'},
+};
+const PROMO_CODE='SG15';
 function promoInfo(promoCode, now=new Date()){
   const code=String(promoCode||'').trim().toUpperCase();
   const t=(now instanceof Date?now:new Date(now)).getTime();
   const requested=Boolean(code);
-  const valid=requested&&code===PROMO_CODE&&t>=PROMO_START_MS&&t<PROMO_END_MS;
+  const promo=PROMOS[code];
+  const valid=Boolean(requested&&promo&&t>=promo.startMs&&t<promo.endMs);
   let message='';
   if(requested&&!valid){
-    if(code!==PROMO_CODE) message='Promotion code not valid. No discount applied.';
-    else if(t<PROMO_START_MS) message='NEWYEAR15 starts Mon 28 Dec 2026. No discount applied.';
-    else message='NEWYEAR15 expired on 1 Jan 2027. No discount applied.';
+    if(!promo) message='Promotion code not valid. No discount applied.';
+    else if(t<promo.startMs) message=`${code} starts ${promo.startLabel}. No discount applied.`;
+    else message=`${code} expired after ${promo.endLabel}. No discount applied.`;
   }
   return {code,requested,valid,message};
 }
+// Marker in vehicle_type: promo15:<CODE>:<discountCents> (legacy promo15:<cents>).
 function parsePromoMarker(v){
-  const m=/^promo15:(\d+)$/.exec(String(v||''));
+  const m=/^promo15:(?:[A-Z0-9]+:)?(\d+)$/.exec(String(v||''));
   return m?Number(m[1]):0;
+}
+function parsePromoMarkerCode(v){
+  const m=/^promo15:([A-Z0-9]+):\d+$/.exec(String(v||''));
+  if(m) return m[1];
+  return parsePromoMarker(v)>0?'NEWYEAR15':'';
+}
+function promoMarker(code,discountCents){
+  return discountCents>0?`promo15:${String(code||'SG15').toUpperCase()}:${discountCents}`:null;
 }
 
 function haversineKm(a, b) {
@@ -176,7 +189,7 @@ function computeQuote({ pickup, stops = [], dropoff, vehicle, addons = [], speed
     originalFareCents: fare,
     discountCents,
     discountedFareCents,
-    promoCode: promo.valid ? PROMO_CODE : '',
+    promoCode: promo.valid ? promo.code : '',
     promoRequested: promo.requested,
     promoValid: promo.valid,
     promoMessage: promo.message,
@@ -212,5 +225,8 @@ module.exports = {
   computeQuote,
   promoInfo,
   parsePromoMarker,
+  parsePromoMarkerCode,
+  promoMarker,
+  PROMOS,
   PROMO_CODE,
 };
