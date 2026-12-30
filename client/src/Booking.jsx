@@ -918,9 +918,9 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
 
           <div className="mt-4">
             <label className="block text-xs font-semibold text-gray-500 mb-1">Promotion code</label>
-            <input type="text" value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} placeholder="NEWYEAR15" autoCapitalize="characters" className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm uppercase outline-none focus:border-brand-500" />
+            <input type="text" value={promoCode} onChange={(e) => setPromoCode(e.target.value.toUpperCase())} placeholder="SG15" autoCapitalize="characters" className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm uppercase outline-none focus:border-brand-500" />
             {quote?.promoMessage && <div className="mt-1 text-xs font-semibold text-red-600">{quote.promoMessage}</div>}
-            {quote?.discountCents > 0 && <div className="mt-1 text-xs font-semibold text-green-700">NEWYEAR15 applied: 15% off delivery fare.</div>}
+            {quote?.discountCents > 0 && <div className="mt-1 text-xs font-semibold text-green-700">{quote.promoCode || 'SG15'} applied: 15% off delivery fare.</div>}
           </div>
           {/* Fare breakdown */}
           <div className="mt-4 space-y-1 text-sm">
@@ -934,7 +934,7 @@ export default function Booking({ customer, onOrderPlaced, prefill, onPrefillApp
                 </div>
                 {quote.discountCents > 0 && (
                   <div className="flex justify-between text-green-700">
-                    <span>NEWYEAR15 (-15%)</span>
+                    <span>{quote.promoCode || 'SG15'} (-15%)</span>
                     <span className="font-semibold">-{fmtCents(quote.discountCents)}</span>
                   </div>
                 )}

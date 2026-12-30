@@ -388,7 +388,7 @@ export default function Orders({ onOpenAdminChat, onBookAgain, onOpenFeedback })
                 </div>
                 {(o.discountCents || 0) > 0 && (
                   <div className="flex justify-between text-green-700">
-                    <span>NEWYEAR15 (-15%)</span>
+                    <span>{o.promoCode || 'SG15'} (-15%)</span>
                     <span>-{fmtCents(o.discountCents)}</span>
                   </div>
                 )}
