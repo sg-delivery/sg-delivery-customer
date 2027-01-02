@@ -9,6 +9,7 @@ const fare = require('./fare');
 const search = require('./search');
 const hitpay = require('./hitpay');
 const ai = require('./ai');
+const holding = require('./holding-reply');
 const { createPasswordReset } = require('./password-reset');
 
 function err(message, status = 400) {
@@ -1203,6 +1204,20 @@ async function getCustomerAdminChat(body) {
   };
 }
 
+// One safe holding reply per burst when the LLM cannot answer
+// (no key / timeout / provider error). Flags needs_admin; invents nothing.
+async function postHoldingReplyOnce(convId) {
+  try {
+    const rows = await sb.get('delivery_admin_messages', {
+      select: 'sender,body', conversation_id: `eq.${convId}`,
+      order: 'created_at.desc', limit: '20',
+    });
+    if (!holding.shouldSendHoldingReply((rows || []).slice().reverse())) return null;
+  } catch { /* history read failed: still acknowledge once */ }
+  await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: holding.HOLDING_REPLY });
+  return holding.HOLDING_REPLY;
+}
+
 async function sendCustomerAdminMessage(body) {
   const { customer } = await requireCustomer(body);
   if (!body.body || !String(body.body).trim()) err('Please write a message first.');
@@ -1235,8 +1250,9 @@ async function sendCustomerAdminMessage(body) {
       needsAdmin = true;
       await sb.post('delivery_admin_messages', { conversation_id: conv.id, sender: 'assistant', body: reply });
     } else if (!ai.llmConfig().apiKey) {
-      // No LLM key: auto-reply is off. Store, flag, invent nothing.
+      // No LLM key: one holding reply, flag for admin, invent nothing.
       needsAdmin = true;
+      reply = await postHoldingReplyOnce(conv.id);
     } else {
       try {
         const orders = await sb.get('delivery_orders', {
@@ -1254,10 +1270,13 @@ async function sendCustomerAdminMessage(body) {
           if (/admin will follow up/i.test(aiText)) needsAdmin = true;
         } else {
           needsAdmin = true;
+          reply = await postHoldingReplyOnce(conv.id);
         }
       } catch (e) {
-        // LLM failure: flag for the admin, never invent a reply.
+        // LLM failure/timeout: one holding reply, flag, invent nothing.
+        console.error('[ai] auto-reply failed:', e && e.message ? e.message : String(e));
         needsAdmin = true;
+        reply = await postHoldingReplyOnce(conv.id);
       }
     }
     if (needsAdmin !== Boolean(conv.needs_admin)) {

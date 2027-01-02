@@ -38,8 +38,11 @@ async function getAiReply({ customer, orders, userMessage }) {
     'Recent orders (newest first):',
     orderSummary(orders) || '(no orders yet)',
   ].join('\n');
+  // 12s cap: a stalled LLM must never hold a chat send hostage;
+  // the caller posts one holding reply and flags the admin instead.
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout(12000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${cfg.apiKey}`,
