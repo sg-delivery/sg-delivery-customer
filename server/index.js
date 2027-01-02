@@ -3,6 +3,7 @@
 // client/dist, same origin. Publishable Supabase key only, in the `apikey`
 // header; never a Secret key, never an Authorization header.
 const express = require('express');
+const { guard: securityGuard, securityHeaders, jsonErrorHandler } = require('./security-guard');
 const path = require('path');
 const fs = require('fs');
 const { ACTIONS, autoCancelAdapter } = require('./actions');
@@ -16,13 +17,19 @@ const app = express();
 app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
 
+app.use(securityHeaders);
 app.use(express.json({ limit: '1mb' }));
+app.use(jsonErrorHandler(securityGuard));
+app.use(securityGuard.middleware);
 
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'sg-delivery-customer' }));
 
 app.post('/api/:action', async (req, res) => {
   const action = ACTIONS[req.params.action];
-  if (!action) return res.status(400).json({ ok: false, error: `Unknown action: ${req.params.action}` });
+  if (!action) {
+    securityGuard.recordSuspicious(req.ip || "unknown", req.params.action, "Unknown action");
+    return res.status(400).json({ ok: false, error: `Unknown action: ${req.params.action}` });
+  }
   try {
     const data = await action(req.body || {}, { ip: req.ip });
     res.json({ ok: true, ...(data || {}) });
