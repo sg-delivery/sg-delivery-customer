@@ -8,12 +8,28 @@ function needsAdminFlag(body) {
   return ACTION_WORDS.test(String(body || ''));
 }
 
+
+// Tolerant LLM env parsing: values pasted into Render by hand may carry
+// surrounding backticks/quotes/spaces, a bare "openrouter.ai" base URL, or
+// an OpenRouter key missing its "sk-or-v1-" prefix. Normalize here so the
+// admin does not have to type long URLs exactly. Never log the key.
+function cleanEnvValue(v) {
+  return String(v || '').trim().replace(/^[`'"]+/, '').replace(/[`'"]+$/, '').trim();
+}
+function normalizeLlmConfig(env) {
+  const rawBase = cleanEnvValue(env.LLM_BASE_URL);
+  const model = cleanEnvValue(env.LLM_MODEL) || 'gpt-4o-mini';
+  const baseUrl = /openrouter\.ai/i.test(rawBase)
+    ? 'https://openrouter.ai/api/v1'
+    : (rawBase.replace(/\/+$/, '') || 'https://api.openai.com/v1');
+  let apiKey = cleanEnvValue(env.LLM_API_KEY);
+  const isOpenRouter = baseUrl.includes('openrouter.ai') || /^openrouter\//i.test(model);
+  if (isOpenRouter && /^[0-9a-f]{64}$/i.test(apiKey)) apiKey = 'sk-or-v1-' + apiKey;
+  return { apiKey, baseUrl, model };
+}
+
 function llmConfig() {
-  return {
-    apiKey: process.env.LLM_API_KEY || '',
-    baseUrl: (process.env.LLM_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, ''),
-    model: process.env.LLM_MODEL || 'gpt-4o-mini',
-  };
+  return normalizeLlmConfig(process.env);
 }
 
 function orderSummary(orders) {
@@ -67,4 +83,4 @@ async function getAiReply({ customer, orders, userMessage }) {
   return text ? String(text).trim() : null;
 }
 
-module.exports = { needsAdminFlag, llmConfig, getAiReply };
+module.exports = { needsAdminFlag, llmConfig, getAiReply, normalizeLlmConfig, cleanEnvValue };
